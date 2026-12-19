@@ -33,7 +33,6 @@ local logs = T {
 -- Default Settings
 local default_settings = T {
     visible = T {true},
-    display_timeout = T {600},
     opacity = T {1.0},
     padding = T {1.0},
     scale = T {1.0},
@@ -44,22 +43,132 @@ local default_settings = T {
 
     -- Clamming Display Settings
     clamming = T {bucket_cost = T {500}, bucket_subtract = T {true}},
-    reset_on_load = T {false},
-    first_attempt = 0,
-    rewards = {},
-    bucket_count = 0,
-    item_count = 0,
-    session_view = 1, -- 0 no session stats, 1 session summary, 2 session details
+
+    -- Resets the session profit every time the addon is loaded/reloaded (the bucket is kept).
+    reset_on_load = T {true},
+
+    -- Window behaviour
+    lock_window = T {false}, -- stops the window from being dragged
+    auto_hide_minutes = T {0}, -- hide the window after this many minutes without clamming (0 = never)
+
+    -- Gil/hour clock: stop counting after this many idle minutes so AFK time doesn't drag it down
+    gph_pause_idle = T {true},
+    gph_pause_minutes = T {10},
+
+    -- Profit tracking
+    -- session_profit resets with /hxiclam reset (or clear), lifetime_profit never resets
+    -- unless you explicitly run /hxiclam reset lifetime
+    session_profit = 0,
+    lifetime_profit = 0,
+    -- epoch seconds of the first clamming action this session (0 = not started yet).
+    -- Used for the gil per hour display.
+    session_start = 0,
+    -- newest first, max 10 entries of {profit = <gil>, ended = <epoch seconds>}
+    session_history = {},
+
+    -- Clamming skill (HorizonXI custom skill). The server only reports it through chat
+    -- ("Your clamming skill has increased by 0.1 raising it to 0.6."), so it is parsed
+    -- from that message and saved here. /hxiclam skill <value> sets it manually.
+    clamming_skill = 0,
+
+    -- Items whose "last found" date/time is shown in the window (lowercase item names).
+    rare_items = {'tropical clam', 'oxblood', 'jacknife'},
+    -- epoch seconds each rare item was last dug up, keyed by item name
+    last_found = {},
+    -- (old per-item fields, only kept so they can be migrated into last_found)
+    last_tropical_clam = 0,
+    last_oxblood = 0,
+    last_jacknife = 0,
+    time_format_idx = 1, -- see time_formats below
+    show_relative_time = T {false}, -- append "(2h 15m ago)" to the last found times
+
+    -- Which rows are shown in the window
+    show_header = T {true},
+    show_checkmark = T {true},
+    show_bucket_weight = T {true},
+    show_dig_timer = T {true},
+    show_bucket_profit = T {true},
+    show_session_profit = T {true},
+    show_gph = T {true},
+    show_reset_button = T {true}, -- "Reset Session" button in the window
+    reset_confirm = T {true}, -- the button needs a second click within 3 seconds
+    show_prev_sessions = T {true},
+    prev_sessions_shown = T {10},
+    show_skill = T {true},
+    show_skill_rank = T {true},
+    show_rare_items = T {true},
+    show_lifetime = T {true},
+    show_skillups_per_hour = T {true}, -- skill-ups per hour line under the clamming skill
+    show_share_button = T {true}, -- "Share" button in the window
+    show_characters = T {false}, -- collapsible list of your other characters in the window
+
+    -- Collapsible sections (click the header to open/close, like Bucket Items)
+    prev_sessions_collapsible = T {true},
+    rare_collapsible = T {true},
+
+    -- Skill-ups this session (reset with the session). Used for skill-ups per hour.
+    session_skillups = 0,
+    session_skill_gain = 0,
+
+    -- "Consider turning in bucket" warning when the bucket weight turns the warning/critical color
+    turnin_warn = T {true},
+    turnin_warn_level = 2, -- 1 = at the warning (yellow) limit, 2 = at the critical (red) limit
+    turnin_warn_chat = T {true}, -- also print it in the chat log once per bucket
+    turnin_warn_sound = T {false}, -- also play a sound once per bucket
+    turnin_warn_tone = 'retro_accomplished.wav',
+    turnin_warn_color = {1.0, 0.3, 0.3, 1.0},
+
+    -- Sound volume (0-100). The wav is copied at this volume into the cache folder and played.
+    tone_volume = T {100},
+    turnin_warn_volume = T {100},
+
+    -- Share (send your stats to a chat channel, like infomanager)
+    share_channels = {say = false, party = true, ls = false, ls2 = false,
+                      shout = false, yell = false, tell = false},
+    share_tell_target = T {''},
+    share_prefix = T {'[Clamming]'},
+    share_bucket_weight = T {true},
+    share_bucket_value = T {true},
+    share_bucket_items = T {false},
+    share_session_profit = T {true},
+    share_gph = T {true},
+    share_prev_session = T {false},
+    share_skill = T {true},
+    share_skillups = T {false},
+    share_lifetime = T {false},
+    share_last_found = T {false},
+
+    -- Per item report (the items currently in the bucket)
+    items_enabled = T {true},
+    items_collapsible = T {false}, -- put the report under a collapsible header
+    items_show_name = T {true},
+    items_name_style = 1, -- 1 Title Case, 2 lowercase, 3 UPPERCASE
+    items_show_count = T {true},
+    items_show_weight = T {true},
+    items_weight_mode = 1, -- 1 stack total, 2 each, 3 both
+    items_show_value = T {true},
+    items_value_mode = 1, -- 1 stack total, 2 price each, 3 both
+    items_show_totals = T {true},
+    items_sort_by = 1, -- 1 name, 2 count, 3 value, 4 weight
+    items_sort_desc = T {false},
+    items_hide_zero = T {false}, -- hide items worth 0g
+    items_min_value = T {0}, -- hide item stacks worth less than this
+    items_max_rows = T {0}, -- 0 = show every item
+    items_highlight = T {true}, -- color stacks worth at least items_highlight_min
+    items_highlight_min = T {5000},
 
     bucket = {},
     bucket_weight = 0,
     bucket_capacity = 50,
-    bucket_weight_warn_color = {1.0, 1.0, 0.0, 1.0}, -- yellow
+    bucket_active = false, -- true from getting a clamming kit until it is turned in / lost
     bucket_weight_warn_threshold = T {20},
-    bucket_weight_crit_color = {1.0, 0.0, 0.0, 1.0}, -- red
     bucket_weight_crit_threshold = T {7},
-    dig_timer_ready_color = {0.0, 1.0, 0.0, 1.0}, -- green
     bucket_weight_font_scale = T {1.0},
+
+    -- Warning line for big buckets (e.g. 200 ponze buckets break easily)
+    bucket_break_warn = T {true},
+    bucket_break_capacity = T {200}, -- warn when the bucket capacity is at least this
+    bucket_break_color = {1.0, 0.5, 0.0, 1.0},
 
     last_dig = 0,
     dig_timer = 0,
@@ -70,19 +179,36 @@ local default_settings = T {
     tone_selected_idx = 1,
     available_tones = T {'clam.wav'},
 
+    -- Screen flash when the dig timer runs out and you can dig again
+    flash_enabled = T {false},
+    flash_color = {1.0, 1.0, 1.0, 1.0},
+    flash_alpha = T {0.35}, -- peak opacity of the flash
+    flash_duration = T {500}, -- milliseconds per pulse
+    flash_pulses = T {1}, -- how many times it flashes
+
     enable_bucket_total_color = T {false},
-    negative_value_bucket_color = {1.0, 0.0, 0.0, 1.0}, -- red
-    mid_value_bucket_color = {1.0, 1.0, 0.0, 1.0}, -- yellow
     mid_value_bucket_threshold = T {1000},
-    high_value_bucket_color = {0.0, 1.0, 0.0, 1.0}, -- green
     high_value_bucket_threshold = T {5000},
 
-    enable_item_color = T {false},
-    zero_value_item_color = {1.0, 0.0, 0.0, 1.0}, -- red
-    mid_tier_item_color = {1.0, 1.0, 0.0, 1.0}, -- yellow
-    mid_tier_gil_threshold = T {500},
-    high_tier_item_color = {0.0, 1.0, 0.0, 1.0}, -- green
-    high_tier_gil_threshold = T {1000}
+    -- Theme (see the Theme tab). These colors are what the presets fill in.
+    use_theme = T {true},
+    theme_name = 'Default',
+    theme_editor = T {false}, -- also apply the theme to the editor window
+    window_rounding = T {0.0},
+    window_border = T {false},
+    window_bg_color = {0.06, 0.06, 0.06, 0.94},
+    text_color = {1.0, 1.0, 1.0, 1.0},
+    border_color = {0.43, 0.43, 0.50, 0.50},
+    separator_color = {0.43, 0.43, 0.50, 0.50},
+    check_on_color = {0.0, 1.0, 0.0, 1.0}, -- bucket in use
+    check_off_color = {1.0, 0.0, 0.0, 1.0}, -- bucket not in use
+    bucket_weight_warn_color = {1.0, 1.0, 0.0, 1.0}, -- yellow
+    bucket_weight_crit_color = {1.0, 0.0, 0.0, 1.0}, -- red
+    dig_timer_ready_color = {0.0, 1.0, 0.0, 1.0}, -- green
+    negative_value_bucket_color = {1.0, 0.0, 0.0, 1.0}, -- red
+    mid_value_bucket_color = {1.0, 1.0, 0.0, 1.0}, -- yellow
+    high_value_bucket_color = {0.0, 1.0, 0.0, 1.0}, -- green
+    item_highlight_color = {1.0, 0.85, 0.2, 1.0}
 };
 
 -- HXIClam Variables
@@ -91,16 +217,30 @@ local hxiclam = T {
 
     -- Editor variables..
     editor = T {is_open = T {false}},
+    theme_pick = 1, -- preset selected in the Theme tab combo
+    rare_buf = nil, -- text buffer of the rare items editor
+    reset_confirm_until = 0, -- clock ms until which the window reset button asks to confirm
 
     last_attempt = ashita.time.clock()['ms'],
     pricing = T {},
     weights = T {},
-    gil_per_hour = 0,
 
     debug_mode = false,
     debug_count = 0,
     debug_limit = 25,
-    play_tone = false
+    play_tone = false,
+    flash_pending = false, -- set on each dig, fires the flash once the dig timer is ready
+    flash_start = 0, -- clock ms the current flash started (0 = not flashing)
+
+    -- wall clock seconds (os.time()) of the last clamming action, survives reloads/restarts
+    last_activity = 0,
+
+    turnin_warned = false, -- the "consider turning in" chat/sound already fired for this bucket
+    share_status = nil, -- last share result, shown in the Share tab/popup
+    share_next = 0, -- os.clock() time when the next share is allowed
+    share_popup_tell = T {''}, -- tell name typed in the window's share popup
+    characters = nil, -- cached list read from the characters file (nil = read again)
+    characters_read = 0 -- os.clock() of the last read
 };
 
 local MAX_HEIGHT_IN_LINES = 30;
@@ -115,6 +255,13 @@ local function split(inputstr, sep)
         table.insert(t, str);
     end
     return t;
+end
+
+local function trim(s) return (s:gsub('^%s+', ''):gsub('%s+$', '')); end
+
+-- "high-quality crab shell" -> "High-Quality Crab Shell"
+local function title_case(s)
+    return (s:gsub("(%a)([%w']*)", function(a, b) return a:upper() .. b; end));
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -141,6 +288,50 @@ local function format_int(number)
     end
 end
 
+-- "2h 15m ago"
+local function format_ago(seconds)
+    if (seconds < 60) then return 'just now'; end
+    if (seconds < 3600) then
+        return ('%dm ago'):format(math.floor(seconds / 60));
+    end
+    if (seconds < 86400) then
+        return ('%dh %dm ago'):format(math.floor(seconds / 3600),
+                                      math.floor((seconds % 3600) / 60));
+    end
+    return ('%dd %dh ago'):format(math.floor(seconds / 86400),
+                                  math.floor((seconds % 86400) / 3600));
+end
+
+-- Date/time formats offered for the "last found" rows: {example label, os.date format}
+local time_formats = {
+    '%m/%d/%Y %H:%M:%S', '%m/%d %H:%M', '%I:%M %p', '%b %d, %I:%M %p',
+    '%Y-%m-%d %H:%M'
+};
+
+local function last_found_text(epoch)
+    epoch = tonumber(epoch) or 0;
+    if (epoch == 0) then return '--'; end
+
+    local fmt = time_formats[tonumber(hxiclam.settings.time_format_idx) or 1] or
+                    time_formats[1];
+    local text = os.date(fmt, epoch);
+    if (hxiclam.settings.show_relative_time[1]) then
+        text = text .. ' (' .. format_ago(os.time() - epoch) .. ')';
+    end
+    return text;
+end
+
+-- HELM style ranks, 10 skill levels per rank (same as chocobo digging ranks).
+local skill_ranks = {
+    'Amateur', 'Recruit', 'Initiate', 'Novice', 'Apprentice', 'Journeyman',
+    'Craftsman', 'Artisan', 'Adept', 'Veteran', 'Expert'
+};
+
+local function skill_rank(skill)
+    local idx = math.floor((tonumber(skill) or 0) / 10) + 1;
+    return skill_ranks[math.min(idx, #skill_ranks)];
+end
+
 local function push_scaled_font(scale)
     if (type(scale) ~= 'number' or scale == 1.0) then return false; end
     if (type(imgui.PushFont) ~= 'function' or type(imgui.PopFont) ~= 'function' or
@@ -164,6 +355,22 @@ local function push_scaled_font(scale)
     local font_size_unscaled = font_size / dpi_scale;
     imgui.PushFont(font, font_size_unscaled * scale);
     return true;
+end
+
+-- Combo box over a list of strings. Returns the newly picked index, or nil if nothing changed.
+local function combo_pick(label, current_idx, options)
+    local picked = nil;
+    if (imgui.BeginCombo(label, options[current_idx] or '')) then
+        for i, text in ipairs(options) do
+            local is_selected = (i == current_idx);
+            if (imgui.Selectable(text .. '##' .. i, is_selected)) then
+                picked = i;
+            end
+            if (is_selected) then imgui.SetItemDefaultFocus(); end
+        end
+        imgui.EndCombo();
+    end
+    return picked;
 end
 
 function WriteLog(logtype, item)
@@ -212,6 +419,182 @@ function GetTimestamp()
 end
 
 ----------------------------------------------------------------------------------------------------
+-- Themes
+-- A preset copies its colors into the editable color settings (Theme tab), so a preset is a
+-- starting point you can tweak. Editing any color switches the theme name to "Custom".
+----------------------------------------------------------------------------------------------------
+local function make_theme(name, c)
+    return {
+        name = name,
+        colors = {
+            window_bg_color = c.bg,
+            text_color = c.text,
+            border_color = c.border,
+            separator_color = c.sep or c.border,
+            check_on_color = c.on,
+            check_off_color = c.off,
+            bucket_weight_warn_color = c.warn,
+            bucket_weight_crit_color = c.crit,
+            dig_timer_ready_color = c.ready,
+            negative_value_bucket_color = c.neg or c.crit,
+            mid_value_bucket_color = c.mid or c.warn,
+            high_value_bucket_color = c.high or c.ready,
+            item_highlight_color = c.hl or c.warn
+        }
+    };
+end
+
+local themes = {
+    make_theme('Default', {
+        bg = {0.06, 0.06, 0.06, 0.94},
+        text = {1.0, 1.0, 1.0, 1.0},
+        border = {0.43, 0.43, 0.50, 0.50},
+        on = {0.0, 1.0, 0.0, 1.0},
+        off = {1.0, 0.0, 0.0, 1.0},
+        warn = {1.0, 1.0, 0.0, 1.0},
+        crit = {1.0, 0.0, 0.0, 1.0},
+        ready = {0.0, 1.0, 0.0, 1.0},
+        hl = {1.0, 0.85, 0.2, 1.0}
+    }), make_theme('Dark', {
+        bg = {0.08, 0.08, 0.09, 1.0},
+        text = {0.92, 0.92, 0.92, 1.0},
+        border = {0.22, 0.22, 0.25, 1.0},
+        on = {0.2, 0.9, 0.3, 1.0},
+        off = {0.95, 0.3, 0.3, 1.0},
+        warn = {1.0, 0.8, 0.2, 1.0},
+        crit = {1.0, 0.35, 0.35, 1.0},
+        ready = {0.3, 0.95, 0.4, 1.0},
+        hl = {1.0, 0.85, 0.3, 1.0}
+    }), make_theme('Light', {
+        bg = {0.95, 0.95, 0.93, 1.0},
+        text = {0.10, 0.10, 0.10, 1.0},
+        border = {0.60, 0.60, 0.60, 1.0},
+        on = {0.0, 0.55, 0.1, 1.0},
+        off = {0.8, 0.1, 0.1, 1.0},
+        warn = {0.75, 0.5, 0.0, 1.0},
+        crit = {0.8, 0.1, 0.1, 1.0},
+        ready = {0.0, 0.55, 0.1, 1.0},
+        hl = {0.7, 0.45, 0.0, 1.0}
+    }), make_theme('Midnight', {
+        bg = {0.04, 0.06, 0.14, 0.95},
+        text = {0.80, 0.88, 1.0, 1.0},
+        border = {0.20, 0.30, 0.60, 1.0},
+        on = {0.3, 1.0, 0.7, 1.0},
+        off = {1.0, 0.4, 0.45, 1.0},
+        warn = {1.0, 0.85, 0.3, 1.0},
+        crit = {1.0, 0.4, 0.45, 1.0},
+        ready = {0.3, 1.0, 0.7, 1.0},
+        hl = {0.6, 0.8, 1.0, 1.0}
+    }), make_theme('Forest', {
+        bg = {0.05, 0.10, 0.06, 0.95},
+        text = {0.85, 0.95, 0.80, 1.0},
+        border = {0.25, 0.50, 0.25, 1.0},
+        on = {0.5, 1.0, 0.4, 1.0},
+        off = {1.0, 0.45, 0.35, 1.0},
+        warn = {0.95, 0.85, 0.3, 1.0},
+        crit = {1.0, 0.4, 0.3, 1.0},
+        ready = {0.5, 1.0, 0.4, 1.0},
+        hl = {0.95, 0.9, 0.4, 1.0}
+    }), make_theme('Crimson', {
+        bg = {0.12, 0.03, 0.04, 0.95},
+        text = {1.0, 0.88, 0.85, 1.0},
+        border = {0.60, 0.15, 0.15, 1.0},
+        on = {0.4, 1.0, 0.5, 1.0},
+        off = {1.0, 0.3, 0.3, 1.0},
+        warn = {1.0, 0.75, 0.3, 1.0},
+        crit = {1.0, 0.3, 0.3, 1.0},
+        ready = {0.4, 1.0, 0.5, 1.0},
+        hl = {1.0, 0.8, 0.4, 1.0}
+    }), make_theme('Terminal', {
+        bg = {0.0, 0.0, 0.0, 0.95},
+        text = {0.25, 1.0, 0.35, 1.0},
+        border = {0.10, 0.50, 0.15, 1.0},
+        on = {0.4, 1.0, 0.4, 1.0},
+        off = {1.0, 0.25, 0.25, 1.0},
+        warn = {1.0, 1.0, 0.0, 1.0},
+        crit = {1.0, 0.2, 0.2, 1.0},
+        ready = {0.4, 1.0, 0.4, 1.0},
+        hl = {0.0, 1.0, 1.0, 1.0}
+    })
+};
+
+local theme_names = {};
+for i, t in ipairs(themes) do theme_names[i] = t.name; end
+
+local function copy_color(c) return {c[1], c[2], c[3], c[4]}; end
+
+-- Copies a preset into the color settings. Returns false if the name isn't a preset.
+local function apply_theme(name)
+    for _, t in ipairs(themes) do
+        if (t.name:lower() == tostring(name):lower()) then
+            hxiclam.settings.theme_name = t.name;
+            for key, color in pairs(t.colors) do
+                hxiclam.settings[key] = copy_color(color);
+            end
+            return true;
+        end
+    end
+    return false;
+end
+
+-- Pushes the theme's style colors/vars. Call right before imgui.Begin and pass the returned
+-- counts to pop_theme right after imgui.End.
+local function push_theme(for_editor)
+    local s = hxiclam.settings;
+    local colors, vars = 0, 0;
+
+    if (for_editor and not s.theme_editor[1]) then return 0, 0; end
+
+    if (s.use_theme[1]) then
+        local function pc(col, color)
+            if (col ~= nil and type(color) == 'table') then
+                imgui.PushStyleColor(col, color);
+                colors = colors + 1;
+            end
+        end
+        pc(ImGuiCol_WindowBg, s.window_bg_color);
+        pc(ImGuiCol_Text, s.text_color);
+        pc(ImGuiCol_Border, s.border_color);
+        pc(ImGuiCol_Separator, s.separator_color);
+    end
+
+    if (ImGuiStyleVar_WindowRounding ~= nil) then
+        imgui.PushStyleVar(ImGuiStyleVar_WindowRounding, s.window_rounding[1]);
+        vars = vars + 1;
+    end
+    if (ImGuiStyleVar_WindowBorderSize ~= nil) then
+        imgui.PushStyleVar(ImGuiStyleVar_WindowBorderSize,
+                           s.window_border[1] and 1.0 or 0.0);
+        vars = vars + 1;
+    end
+    return colors, vars;
+end
+
+local function pop_theme(colors, vars)
+    if (vars > 0) then imgui.PopStyleVar(vars); end
+    if (colors > 0) then imgui.PopStyleColor(colors); end
+end
+
+-- Older versions stored the last found times of three fixed items in their own settings.
+-- Moves them into the last_found table (only fills entries that are still empty).
+local function migrate_last_found()
+    local s = hxiclam.settings;
+    if (type(s.last_found) ~= 'table') then s.last_found = {}; end
+
+    local old = {
+        ['tropical clam'] = 'last_tropical_clam',
+        ['oxblood'] = 'last_oxblood',
+        ['jacknife'] = 'last_jacknife'
+    };
+    for name, key in pairs(old) do
+        local epoch = tonumber(s[key]) or 0;
+        if (epoch > 0 and (tonumber(s.last_found[name]) or 0) == 0) then
+            s.last_found[name] = epoch;
+        end
+    end
+end
+
+----------------------------------------------------------------------------------------------------
 -- Core functions
 ----------------------------------------------------------------------------------------------------
 --[[
@@ -238,13 +621,22 @@ local function print_help(isError)
             'Toggles chat mode debug output for troubleshooting.'
         }, {'/hxiclam save', 'Saves the current settings to disk.'},
         {'/hxiclam reload', 'Reloads the current settings from disk.'},
-        {'/hxiclam clear', 'Clears the HXIClam bucket and session stats.'},
+        {'/hxiclam reset', 'Resets the session profit (lifetime profit is kept).'},
+        {'/hxiclam reset lifetime', 'Resets the lifetime profit.'},
+        {'/hxiclam clear', 'Clears the HXIClam bucket and resets session profit.'},
         {'/hxiclam clear bucket', 'Clears the HXIClam bucket stats.'},
-        {'/hxiclam clear session', 'Clears the HXIClam session stats.'},
+        {'/hxiclam clear session', 'Resets the session profit.'},
+        {'/hxiclam bucket on', 'Marks the bucket as in use (if the status is wrong).'},
+        {'/hxiclam bucket off', 'Marks the bucket as not in use.'},
+        {'/hxiclam bucket rebuild', 'Rebuilds the bucket contents from the activity log.'},
+        {'/hxiclam skill <value>', 'Manually sets the tracked clamming skill.'},
+        {'/hxiclam share', 'Shares your stats to the channels ticked in the Share tab.'},
+        {'/hxiclam share <s|p|l|l2|sh|yell>', 'Shares your stats to that channel.'},
+        {'/hxiclam share t <name>', 'Shares your stats in a tell.'},
+        {'/hxiclam theme [name]', 'Applies a theme preset (no name lists them).'},
+        {'/hxiclam items [on|off]', 'Shows/hides the per item report (no argument toggles).'},
         {'/hxiclam show', 'Shows the HXIClam information.'},
-        {'/hxiclam show session', 'Shows the HXIClam session stats.'},
         {'/hxiclam hide', 'Hides the HXIClam information.'},
-        {'/hxiclam hide session', 'Hides the HXIClam session stats.'},
         {'/hxiclam update', 'Updates the HXIClam item pricing and weight info.'},
         {'/hxiclam update pricing', 'Updates the HXIClam item pricing info.'},
         {'/hxiclam update weights', 'Updates the HXIClam item weight info.'}
@@ -257,36 +649,34 @@ local function print_help(isError)
     end);
 end
 
+-- Rebuilds the price lookup from the "name:price" lines in the settings. The lookup is cleared
+-- first so items that were removed from the list in the editor stop being priced.
 local function update_pricing()
-    local itemname;
-    local itemvalue;
-    for k, v in pairs(hxiclam.settings.item_index) do
-        for k2, v2 in pairs(split(v, ':')) do
-            if (k2 == 1) then itemname = v2; end
-            if (k2 == 2) then itemvalue = v2; end
+    hxiclam.pricing = T {};
+    for _, line in pairs(hxiclam.settings.item_index) do
+        local parts = split(line, ':');
+        if (parts[1] ~= nil and parts[2] ~= nil) then
+            hxiclam.pricing[trim(parts[1])] = parts[2];
         end
-
-        hxiclam.pricing[itemname] = itemvalue;
     end
 end
 
+-- Same as update_pricing, for the "name:weight" lines. Also recalculates the bucket weight.
 local function update_weights()
-    local itemname;
-    local itemvalue;
-    for k, v in pairs(hxiclam.settings.item_weight_index) do
-        for k2, v2 in pairs(split(v, ':')) do
-            if (k2 == 1) then itemname = v2; end
-            if (k2 == 2) then itemvalue = v2; end
+    hxiclam.weights = T {};
+    for _, line in pairs(hxiclam.settings.item_weight_index) do
+        local parts = split(line, ':');
+        if (parts[1] ~= nil and parts[2] ~= nil) then
+            hxiclam.weights[trim(parts[1])] = parts[2];
         end
-
-        hxiclam.weights[itemname] = itemvalue;
     end
 
     hxiclam.settings.bucket_weight = 0;
     for k, v in pairs(hxiclam.settings.bucket) do
         if (hxiclam.weights[k] ~= nil) then
+            -- weight is per item, so multiply by how many of that item are in the bucket
             hxiclam.settings.bucket_weight =
-                hxiclam.settings.bucket_weight + hxiclam.weights[k];
+                hxiclam.settings.bucket_weight + hxiclam.weights[k] * v;
         end
     end
 end
@@ -302,241 +692,1797 @@ local function update_tones()
     end
 end
 
-local function clear_rewards()
-    hxiclam.last_attempt = ashita.time.clock()['ms'];
-    hxiclam.settings.first_attempt = 0;
-    hxiclam.settings.rewards = {};
-    hxiclam.settings.item_count = 0;
-    hxiclam.settings.bucket_count = 0;
+-- Adds (or subtracts, if negative) gil to both the session and lifetime profit.
+local function add_profit(amount)
+    hxiclam.settings.session_profit = (hxiclam.settings.session_profit or 0) +
+                                          amount;
+    hxiclam.settings.lifetime_profit = (hxiclam.settings.lifetime_profit or 0) +
+                                           amount;
 end
+
+-- Gil per hour for the current session, or nil if there isn't enough time yet to be meaningful.
+-- The clock runs from the first clamming action of the session. If "pause when idle" is on and
+-- you've been idle longer than the pause minutes, the clock stops at your last activity so AFK
+-- time doesn't drag it down.
+-- Seconds the session clock has run (same clock and idle pause as gil/hour), or nil if under
+-- a minute.
+local function session_elapsed()
+    local start = tonumber(hxiclam.settings.session_start) or 0;
+    if (start == 0) then return nil; end
+
+    local now = os.time();
+    local stop = now;
+    if (hxiclam.settings.gph_pause_idle[1]) then
+        local idle_limit = math.max(1, hxiclam.settings.gph_pause_minutes[1]) *
+                               60;
+        if (hxiclam.last_activity > 0 and (now - hxiclam.last_activity) >
+            idle_limit) then stop = hxiclam.last_activity; end
+    end
+
+    local elapsed = stop - start;
+    if (elapsed < 60) then return nil; end -- wait a minute before showing a rate
+    return elapsed;
+end
+
+local function session_gil_per_hour()
+    local elapsed = session_elapsed();
+    if (elapsed == nil) then return nil; end
+
+    local rate = (hxiclam.settings.session_profit or 0) * 3600 / elapsed;
+    if (rate < 0) then return math.ceil(rate); end
+    return math.floor(rate);
+end
+
+-- Skill-ups per hour and skill gained per hour this session, or nil for the first minute.
+local function session_skillups_per_hour()
+    local elapsed = session_elapsed();
+    if (elapsed == nil) then return nil, nil; end
+    local count = tonumber(hxiclam.settings.session_skillups) or 0;
+    local gain = tonumber(hxiclam.settings.session_skill_gain) or 0;
+    return count * 3600 / elapsed, gain * 3600 / elapsed;
+end
+
+-- Resets ONLY the session profit. Lifetime profit is untouched.
+local function clear_session()
+    hxiclam.last_attempt = ashita.time.clock()['ms'];
+
+    -- Remember the finished session (skip empty ones) before zeroing it.
+    -- gph is the session's final gil/hour (nil if it lasted under a minute).
+    local profit = hxiclam.settings.session_profit or 0;
+    if (profit ~= 0) then
+        local history = hxiclam.settings.session_history;
+        if (type(history) ~= 'table') then history = {}; end
+        table.insert(history, 1, {
+            profit = profit,
+            gph = session_gil_per_hour(),
+            skillups = tonumber(hxiclam.settings.session_skillups) or 0,
+            ended = os.time()
+        });
+        while (#history > 10) do table.remove(history); end
+        hxiclam.settings.session_history = history;
+    end
+
+    hxiclam.settings.session_profit = 0;
+    hxiclam.settings.session_skillups = 0;
+    hxiclam.settings.session_skill_gain = 0;
+    -- the gil/hour clock restarts on the next clamming action
+    hxiclam.settings.session_start = 0;
+end
+
+local function clear_lifetime() hxiclam.settings.lifetime_profit = 0; end
+
+-- Defined further down (needs the activity folder helpers). Writes the bucket contents to disk.
+local save_bucket;
 
 local function clear_bucket()
     hxiclam.settings.bucket = {};
     hxiclam.settings.bucket_weight = 0;
     hxiclam.settings.bucket_capacity = 50;
+    if (save_bucket ~= nil) then save_bucket(); end
+    -- note: this only clears the tracked stats. Whether a bucket is in use is tracked
+    -- separately (set_bucket_active) since clearing stats doesn't change the kit you hold.
+end
+
+----------------------------------------------------------------------------------------------------
+-- Activity file
+-- Every dig / bucket event is appended to logs/activity/activity_<char>.log as:
+--   <epoch seconds>|<YYYY-MM-DD HH:MM:SS>|<item or event>
+-- The last line is read on load so the time of the last activity survives a reload or relog,
+-- and the whole file is replayed by /hxiclam bucket rebuild.
+----------------------------------------------------------------------------------------------------
+local function activity_dir()
+    return ('%s/addons/hxiclam/logs/activity/'):format(
+               AshitaCore:GetInstallPath());
+end
+
+local function activity_path()
+    local name = AshitaCore:GetMemoryManager():GetParty():GetMemberName(0);
+    if (name ~= nil and name:len() > 0) then logs.char_name = name; end
+    return ('%sactivity_%s.log'):format(activity_dir(),
+                                        logs.char_name or 'unknown');
+end
+
+local function record_activity(label)
+    local now = os.time();
+    hxiclam.last_activity = now;
+
+    -- First clamming action of a session starts the gil/hour clock.
+    if ((tonumber(hxiclam.settings.session_start) or 0) == 0) then
+        hxiclam.settings.session_start = now;
+    end
+
+    local dir = activity_dir();
+    if (not ashita.fs.exists(dir)) then ashita.fs.create_dir(dir); end
+
+    local file = io.open(activity_path(), 'a');
+    if (file ~= nil) then
+        file:write(('%d|%s|%s\n'):format(now,
+                                         os.date('%Y-%m-%d %H:%M:%S', now),
+                                         label));
+        file:close();
+    end
+end
+
+-- Returns the epoch of the newest line in the activity file, or 0 if there is none.
+local function read_last_activity()
+    local file = io.open(activity_path(), 'rb');
+    if (file == nil) then return 0; end
+
+    local size = file:seek('end');
+    local start = math.max(0, size - 512);
+    file:seek('set', start);
+    local tail = file:read('*a') or '';
+    file:close();
+
+    -- the first line of the tail may be cut in half, so drop it
+    if (start > 0) then
+        local nl = tail:find('\n');
+        tail = nl and tail:sub(nl + 1) or '';
+    end
+
+    local last = 0;
+    for line in tail:gmatch('[^\r\n]+') do
+        local epoch = tonumber(line:match('^(%d+)|'));
+        if (epoch ~= nil) then last = epoch; end
+    end
+    return last;
+end
+
+----------------------------------------------------------------------------------------------------
+-- Bucket in-use state, kept in its own text file so it survives reloads, relogs and crashes:
+--   logs/activity/bucket_<char>.state  ->  <epoch>|<YYYY-MM-DD HH:MM:SS>|active  (or inactive)
+----------------------------------------------------------------------------------------------------
+local function bucket_state_path()
+    local name = AshitaCore:GetMemoryManager():GetParty():GetMemberName(0);
+    if (name ~= nil and name:len() > 0) then logs.char_name = name; end
+    return ('%sbucket_%s.state'):format(activity_dir(),
+                                        logs.char_name or 'unknown');
+end
+
+local function set_bucket_active(active)
+    hxiclam.settings.bucket_active = active;
+
+    local dir = activity_dir();
+    if (not ashita.fs.exists(dir)) then ashita.fs.create_dir(dir); end
+
+    local file = io.open(bucket_state_path(), 'w');
+    if (file ~= nil) then
+        file:write(('%d|%s|%s\n'):format(os.time(),
+                                         os.date('%Y-%m-%d %H:%M:%S'),
+                                         active and 'active' or 'inactive'));
+        file:close();
+    end
+end
+
+-- The file wins over whatever the settings say. No file = leave the settings value alone.
+local function load_bucket_state()
+    local file = io.open(bucket_state_path(), 'r');
+    if (file == nil) then return; end
+    local line = file:read('*l') or '';
+    file:close();
+
+    local state = line:match('^%d+|[^|]*|(%a+)');
+    if (state == 'active') then
+        hxiclam.settings.bucket_active = true;
+    elseif (state == 'inactive') then
+        hxiclam.settings.bucket_active = false;
+    end
+end
+
+----------------------------------------------------------------------------------------------------
+-- Bucket contents, kept in their own text file and rewritten after every change so a reload,
+-- relog, game close or crash can't lose them (settings.save() only runs on unload):
+--   logs/activity/bucketdata_<char>.txt  ->  #capacity|<n>  then one <item>|<count> line per item
+----------------------------------------------------------------------------------------------------
+local function bucket_data_path()
+    local name = AshitaCore:GetMemoryManager():GetParty():GetMemberName(0);
+    if (name ~= nil and name:len() > 0) then logs.char_name = name; end
+    return ('%sbucketdata_%s.txt'):format(activity_dir(),
+                                          logs.char_name or 'unknown');
+end
+
+save_bucket = function()
+    local dir = activity_dir();
+    if (not ashita.fs.exists(dir)) then ashita.fs.create_dir(dir); end
+
+    local file = io.open(bucket_data_path(), 'w');
+    if (file == nil) then return; end
+    file:write(('#capacity|%d\n'):format(
+                   tonumber(hxiclam.settings.bucket_capacity) or 50));
+    for k, v in pairs(hxiclam.settings.bucket) do
+        file:write(('%s|%d\n'):format(k, tonumber(v) or 0));
+    end
+    file:close();
+end
+
+-- The file wins over whatever the settings say. No file = leave the settings value alone.
+local function load_bucket_data()
+    local file = io.open(bucket_data_path(), 'r');
+    if (file == nil) then
+        -- No file yet (first run of this version): seed it from the bucket we already have
+        -- so the next reload restores it.
+        if (logs.char_name ~= nil) then save_bucket(); end
+        return;
+    end
+
+    local bucket = {};
+    local capacity = nil;
+    local total = 0;
+    for line in file:lines() do
+        local cap = line:match('^#capacity|(%d+)');
+        if (cap ~= nil) then
+            capacity = tonumber(cap);
+        else
+            local name, count = line:match('^(.-)|(%d+)%s*$');
+            if (name ~= nil and name ~= '') then
+                bucket[name] = tonumber(count);
+                total = total + tonumber(count);
+            end
+        end
+    end
+    file:close();
+
+    hxiclam.settings.bucket = bucket;
+    if (capacity ~= nil) then hxiclam.settings.bucket_capacity = capacity; end
+    update_weights(); -- recalculates bucket_weight from the restored items
+
+    print(chat.header(addon.name):append(chat.message(
+                                             ('Restored bucket from file: %d items, weight %s/%s.'):format(
+                                                 total,
+                                                 tostring(hxiclam.settings.bucket_weight),
+                                                 tostring(hxiclam.settings.bucket_capacity)))));
+end
+
+-- Rebuilds the bucket from the activity log by replaying every dig since the last time a
+-- bucket was obtained / turned in / lost. Returns the number of items, or nil if there is no log.
+local function rebuild_bucket_from_log()
+    local file = io.open(activity_path(), 'r');
+    if (file == nil) then return nil; end
+
+    local bucket = {};
+    for line in file:lines() do
+        local label = line:match('^%d+|[^|]*|(.*)$');
+        if (label ~= nil) then
+            label = (label:gsub('%s+$', ''));
+            if (label == 'bucket obtained' or label == 'bucket turned in' or
+                label == 'bucket lost') then
+                bucket = {};
+            else
+                bucket[label] = (bucket[label] or 0) + 1;
+            end
+        end
+    end
+    file:close();
+
+    local total = 0;
+    for _, count in pairs(bucket) do total = total + count; end
+
+    hxiclam.settings.bucket = bucket;
+    update_weights();
+    save_bucket();
+    if (total > 0) then set_bucket_active(true); end
+    return total;
+end
+
+----------------------------------------------------------------------------------------------------
+-- Multi-character summary
+-- Settings, the bucket and the activity files are already kept per character. On top of that each
+-- character writes a one line summary into logs/activity/characters.txt so every character can see
+-- the others (Characters tab / Characters section of the window):
+--   <name>|<updated epoch>|<skill>|<lifetime>|<session>|<weight>|<capacity>|<bucket value>|<active 0/1>|<last activity>|<skill-ups this session>
+----------------------------------------------------------------------------------------------------
+local function characters_path() return activity_dir() .. 'characters.txt'; end
+
+local function read_characters()
+    local list = {};
+    local file = io.open(characters_path(), 'r');
+    if (file == nil) then return list; end
+    for line in file:lines() do
+        local f = split(line, '|');
+        if (f[1] ~= nil and f[1] ~= '') then
+            table.insert(list, {
+                name = f[1],
+                updated = tonumber(f[2]) or 0,
+                skill = tonumber(f[3]) or 0,
+                lifetime = tonumber(f[4]) or 0,
+                session = tonumber(f[5]) or 0,
+                weight = tonumber(f[6]) or 0,
+                capacity = tonumber(f[7]) or 0,
+                value = tonumber(f[8]) or 0,
+                active = f[9] == '1',
+                last_activity = tonumber(f[10]) or 0,
+                skillups = tonumber(f[11]) or 0
+            });
+        end
+    end
+    file:close();
+    table.sort(list, function(a, b) return a.name < b.name; end);
+    return list;
+end
+
+-- Rewrites this character's line (other characters' lines are kept as they are).
+local function save_character_summary()
+    local s = hxiclam.settings;
+    local me = logs.char_name;
+    if (me == nil or me == '') then return; end
+
+    local value = 0;
+    for k, v in pairs(s.bucket) do
+        value = value + (tonumber(hxiclam.pricing[k]) or 0) * (tonumber(v) or 0);
+    end
+
+    local lines = {};
+    local file = io.open(characters_path(), 'r');
+    if (file ~= nil) then
+        for line in file:lines() do
+            local name = line:match('^([^|]+)|');
+            if (name ~= nil and name ~= me) then table.insert(lines, line); end
+        end
+        file:close();
+    end
+    table.insert(lines, ('%s|%d|%s|%d|%d|%s|%s|%d|%d|%d|%d'):format(me,
+                         os.time(), tostring(tonumber(s.clamming_skill) or 0),
+                         tonumber(s.lifetime_profit) or 0,
+                         tonumber(s.session_profit) or 0,
+                         tostring(tonumber(s.bucket_weight) or 0),
+                         tostring(tonumber(s.bucket_capacity) or 50), value,
+                         (s.bucket_active or next(s.bucket) ~= nil) and 1 or 0,
+                         tonumber(hxiclam.last_activity) or 0,
+                         tonumber(s.session_skillups) or 0));
+
+    local dir = activity_dir();
+    if (not ashita.fs.exists(dir)) then ashita.fs.create_dir(dir); end
+    local out = io.open(characters_path(), 'w');
+    if (out == nil) then return; end
+    out:write(table.concat(lines, '\n') .. '\n');
+    out:close();
+    hxiclam.characters = nil; -- read again next time it is shown
+end
+
+-- Cached list, re-read at most every 5 seconds.
+local function get_characters()
+    if (hxiclam.characters == nil or os.clock() - hxiclam.characters_read > 5) then
+        hxiclam.characters = read_characters();
+        hxiclam.characters_read = os.clock();
+    end
+    return hxiclam.characters;
+end
+
+----------------------------------------------------------------------------------------------------
+-- Sounds with volume
+-- ashita.misc.play_sound has no volume control, so for a volume below 100 the wav is copied once
+-- with its samples scaled into <addon>/cache/<name>_<volume>_<size>.wav and that copy is played.
+-- Supports 8/16/24/32 bit PCM and 32 bit float wav files (all the bundled tones).
+----------------------------------------------------------------------------------------------------
+local function read_u16(s, i) return s:byte(i) + s:byte(i + 1) * 256; end
+local function read_u32(s, i)
+    return s:byte(i) + s:byte(i + 1) * 256 + s:byte(i + 2) * 65536 +
+               s:byte(i + 3) * 16777216;
+end
+
+-- Returns the wav content with every sample multiplied by scale, or nil if the format isn't known.
+local function scale_wav(content, scale)
+    if (#content < 44 or content:sub(1, 4) ~= 'RIFF' or content:sub(9, 12) ~=
+        'WAVE') then return nil; end
+
+    local fmt, bits, data_off, data_len = nil, nil, nil, nil;
+    local pos = 13;
+    while (pos + 8 <= #content) do
+        local id = content:sub(pos, pos + 3);
+        local size = read_u32(content, pos + 4);
+        if (id == 'fmt ') then
+            fmt = read_u16(content, pos + 8);
+            bits = read_u16(content, pos + 22);
+            -- WAVE_FORMAT_EXTENSIBLE: the real format is the start of the sub format GUID
+            if (fmt == 0xFFFE and size >= 26) then
+                fmt = read_u16(content, pos + 32);
+            end
+        elseif (id == 'data') then
+            data_off = pos + 8 - 1; -- 0 based offset for ffi
+            data_len = math.min(size, #content - data_off);
+            break
+        end
+        pos = pos + 8 + size + (size % 2);
+    end
+    if (fmt == nil or data_off == nil) then return nil; end
+
+    local buf = ffi.new('uint8_t[?]', #content);
+    ffi.copy(buf, content, #content);
+    local function clamp(v, lo, hi)
+        if (v < lo) then return lo; end
+        if (v > hi) then return hi; end
+        return v;
+    end
+
+    if (fmt == 1 and bits == 16) then
+        local p = ffi.cast('int16_t*', buf + data_off);
+        for i = 0, math.floor(data_len / 2) - 1 do
+            p[i] = clamp(math.floor(p[i] * scale), -32768, 32767);
+        end
+    elseif (fmt == 1 and bits == 8) then
+        local p = buf + data_off;
+        for i = 0, data_len - 1 do
+            p[i] = clamp(math.floor((p[i] - 128) * scale) + 128, 0, 255);
+        end
+    elseif (fmt == 1 and bits == 24) then
+        local p = buf + data_off;
+        for i = 0, math.floor(data_len / 3) - 1 do
+            local o = i * 3;
+            local v = p[o] + p[o + 1] * 256 + p[o + 2] * 65536;
+            if (v >= 8388608) then v = v - 16777216; end
+            v = clamp(math.floor(v * scale), -8388608, 8388607);
+            if (v < 0) then v = v + 16777216; end
+            p[o] = v % 256;
+            p[o + 1] = math.floor(v / 256) % 256;
+            p[o + 2] = math.floor(v / 65536) % 256;
+        end
+    elseif (fmt == 1 and bits == 32) then
+        local p = ffi.cast('int32_t*', buf + data_off);
+        for i = 0, math.floor(data_len / 4) - 1 do
+            p[i] = clamp(math.floor(p[i] * scale), -2147483648, 2147483647);
+        end
+    elseif (fmt == 3 and bits == 32) then
+        local p = ffi.cast('float*', buf + data_off);
+        for i = 0, math.floor(data_len / 4) - 1 do p[i] = p[i] * scale; end
+    else
+        return nil;
+    end
+    return ffi.string(buf, #content);
+end
+
+-- Plays tones/<name> at volume 0-100.
+local function play_tone_file(name, volume)
+    if (name == nil or name == '') then return; end
+    volume = math.floor(tonumber(volume) or 100);
+    if (volume <= 0) then return; end
+
+    local path = ('%stones/%s'):format(addon.path, name);
+    if (volume >= 100) then
+        ashita.misc.play_sound(path);
+        return;
+    end
+
+    local file = io.open(path, 'rb');
+    if (file == nil) then return; end
+    local content = file:read('*a') or '';
+    file:close();
+
+    local cache_dir = ('%scache/'):format(addon.path);
+    local cache_path = ('%s%s_%d_%d.wav'):format(cache_dir,
+                                                 (name:gsub('%.[Ww][Aa][Vv]$', '')),
+                                                 volume, #content);
+    if (not ashita.fs.exists(cache_path)) then
+        local scaled = scale_wav(content, volume / 100.0);
+        if (scaled == nil) then
+            ashita.misc.play_sound(path); -- unknown format: play it as is
+            return;
+        end
+        if (not ashita.fs.exists(cache_dir)) then
+            ashita.fs.create_dir(cache_dir);
+        end
+        local out = io.open(cache_path, 'wb');
+        if (out == nil) then
+            ashita.misc.play_sound(path);
+            return;
+        end
+        out:write(scaled);
+        out:close();
+    end
+    ashita.misc.play_sound(cache_path);
 end
 
 local function play_sound()
     if (hxiclam.settings.enable_tone[1] == true and hxiclam.play_tone == true) then
-        ashita.misc.play_sound(("%stones/%s"):format(addon.path,
-                                                     hxiclam.settings.tone));
+        play_tone_file(hxiclam.settings.tone, hxiclam.settings.tone_volume[1]);
         hxiclam.play_tone = false;
     end
 end
 
---[[
-* Renders the HXIClam settings editor.
---]]
-local function render_general_config(settings)
-    imgui.Text('General Settings');
-    imgui.BeginChild('settings_general', {
-        0,
-        imgui.GetTextLineHeightWithSpacing() * ((MAX_HEIGHT_IN_LINES / 3) + 1)
+-- Sound picker used for both the dig ready and the turn in warning sounds.
+-- Returns the new file name, or nil if nothing changed.
+local function tone_combo(label, current)
+    local picked = nil;
+    if (imgui.BeginCombo(label, current or '')) then
+        for _, v in ipairs(hxiclam.settings.available_tones) do
+            if (imgui.Selectable(v, v == current)) then picked = v; end
+            if (v == current) then imgui.SetItemDefaultFocus(); end
+        end
+        imgui.EndCombo();
+    end
+    return picked;
+end
+
+----------------------------------------------------------------------------------------------------
+-- Per item report
+----------------------------------------------------------------------------------------------------
+-- Returns shown_rows, hidden_count, total_item_stacks, total_count, total_weight, total_value.
+-- Totals always cover the whole bucket, even for rows the filters hide.
+local function item_rows()
+    local s = hxiclam.settings;
+    local all = {};
+    local total_count, total_weight, total_value = 0, 0, 0;
+
+    for name, count in pairs(s.bucket) do
+        local c = tonumber(count) or 0;
+        if (c > 0) then
+            local price = tonumber(hxiclam.pricing[name]) or 0;
+            local unit_weight = tonumber(hxiclam.weights[name]) or 0;
+            table.insert(all, {
+                name = name,
+                count = c,
+                price = price,
+                unit_weight = unit_weight,
+                weight = unit_weight * c,
+                value = price * c
+            });
+            total_count = total_count + c;
+            total_weight = total_weight + unit_weight * c;
+            total_value = total_value + price * c;
+        end
+    end
+
+    local keys = {'name', 'count', 'value', 'weight'};
+    local key = keys[tonumber(s.items_sort_by) or 1] or 'name';
+    local desc = s.items_sort_desc[1];
+    table.sort(all, function(a, b)
+        local x, y = a[key], b[key];
+        if (x == y) then return a.name < b.name; end
+        if (desc) then return x > y; end
+        return x < y;
+    end);
+
+    local shown = {};
+    local min_value = s.items_min_value[1];
+    for _, row in ipairs(all) do
+        local skip = false;
+        if (s.items_hide_zero[1] and row.value <= 0) then skip = true; end
+        if (min_value > 0 and row.value < min_value) then skip = true; end
+        if (not skip) then table.insert(shown, row); end
+    end
+
+    local hidden = #all - #shown;
+    local max_rows = s.items_max_rows[1];
+    if (max_rows > 0) then
+        while (#shown > max_rows) do
+            table.remove(shown);
+            hidden = hidden + 1;
+        end
+    end
+
+    return shown, hidden, #all, total_count, total_weight, total_value;
+end
+
+----------------------------------------------------------------------------------------------------
+-- "Consider turning in bucket" warning
+----------------------------------------------------------------------------------------------------
+-- True when the bucket weight has reached the color limit picked for the warning
+-- (level 1 = warning/yellow limit, level 2 = critical/red limit).
+local function turnin_warning_due()
+    local s = hxiclam.settings;
+    if (not s.turnin_warn[1]) then return false; end
+    local weight = tonumber(s.bucket_weight) or 0;
+    if (weight <= 0) then return false; end
+    local left = (tonumber(s.bucket_capacity) or 50) - weight;
+    if (tonumber(s.turnin_warn_level) == 1) then
+        return left <= s.bucket_weight_warn_threshold[1];
+    end
+    return left <= s.bucket_weight_crit_threshold[1];
+end
+
+-- Called after each dig: prints / plays the warning once per bucket when the limit is reached.
+local function check_turnin_warning()
+    local s = hxiclam.settings;
+    if (not turnin_warning_due()) then
+        hxiclam.turnin_warned = false;
+        return;
+    end
+    if (hxiclam.turnin_warned) then return; end
+    hxiclam.turnin_warned = true;
+
+    if (s.turnin_warn_chat[1]) then
+        print(chat.header(addon.name):append(chat.error(
+                                                 ('Bucket at %s/%s pz, consider turning in bucket!'):format(
+                                                     tostring(s.bucket_weight),
+                                                     tostring(s.bucket_capacity)))));
+    end
+    if (s.turnin_warn_sound[1]) then
+        play_tone_file(s.turnin_warn_tone, s.turnin_warn_volume[1]);
+    end
+end
+
+----------------------------------------------------------------------------------------------------
+-- Share: sends the chosen stats to chat channels (same idea as the infomanager addon)
+----------------------------------------------------------------------------------------------------
+-- {label, command, key}
+local share_channels = {
+    {'Say', '/s', 'say'}, {'Party', '/p', 'party'}, {'Linkshell', '/l', 'ls'},
+    {'Linkshell2', '/l2', 'ls2'}, {'Shout', '/sh', 'shout'},
+    {'Yell', '/yell', 'yell'}, {'Tell', '/t', 'tell'}
+};
+
+-- What can be shared: {setting key, label}
+local share_fields = {
+    {'share_bucket_weight', 'Bucket Weight'},
+    {'share_bucket_value', 'Bucket Profit/Revenue'},
+    {'share_bucket_items', 'Bucket Items'},
+    {'share_session_profit', 'Session Profit'}, {'share_gph', 'Gil/Hour'},
+    {'share_prev_session', 'Last Finished Session'},
+    {'share_skill', 'Clamming Skill'}, {'share_skillups', 'Skill-Ups/Hour'},
+    {'share_lifetime', 'Lifetime Profit'},
+    {'share_last_found', 'Last Found Items'}
+};
+
+-- Longest single chat message we send. Longer shares are split into several messages.
+local SHARE_MAX_LEN = 100;
+-- Seconds between messages so the game doesn't drop the later ones.
+local SHARE_GAP = 2;
+
+-- Builds the list of "parts" of the share message from the ticked fields.
+local function share_parts()
+    local s = hxiclam.settings;
+    local parts = {};
+    local label = s.clamming.bucket_subtract[1] and 'Profit' or 'Revenue';
+
+    if (s.share_bucket_weight[1]) then
+        table.insert(parts, ('Bucket %s/%spz'):format(tostring(s.bucket_weight),
+                                                      tostring(s.bucket_capacity)));
+    end
+    local rows, _, _, _, _, total_value = item_rows();
+    if (s.share_bucket_value[1]) then
+        local v = total_value;
+        if (s.clamming.bucket_subtract[1]) then
+            v = v - s.clamming.bucket_cost[1];
+        end
+        table.insert(parts, ('Bucket %s %sg'):format(label:lower(), format_int(v)));
+    end
+    if (s.share_bucket_items[1]) then
+        local all = {};
+        for name, count in pairs(s.bucket) do
+            if ((tonumber(count) or 0) > 0) then
+                table.insert(all, ('%sx %s'):format(count, title_case(name)));
+            end
+        end
+        table.sort(all);
+        -- one part per item so a long bucket splits cleanly over several messages
+        for i, text in ipairs(all) do
+            table.insert(parts, (i == 1 and 'Items: ' or '') .. text);
+        end
+    end
+    if (s.share_session_profit[1]) then
+        table.insert(parts, ('Session %s %sg'):format(label:lower(),
+                                                      format_int(s.session_profit)));
+    end
+    if (s.share_gph[1]) then
+        local gph = session_gil_per_hour();
+        if (gph ~= nil) then
+            table.insert(parts, ('%sg/hr'):format(format_int(gph)));
+        end
+    end
+    if (s.share_prev_session[1] and type(s.session_history) == 'table' and
+        s.session_history[1] ~= nil) then
+        table.insert(parts, ('Last session %sg'):format(format_int(
+                                                            tonumber(s.session_history[1].profit) or 0)));
+    end
+    if (s.share_skill[1]) then
+        table.insert(parts, ('Clamming skill %.1f (%s)'):format(
+                         tonumber(s.clamming_skill) or 0,
+                         skill_rank(s.clamming_skill)));
+    end
+    if (s.share_skillups[1]) then
+        local per_hour = session_skillups_per_hour();
+        if (per_hour ~= nil) then
+            table.insert(parts, ('%.1f skill-ups/hr'):format(per_hour));
+        end
+    end
+    if (s.share_lifetime[1]) then
+        table.insert(parts, ('Lifetime %s %sg'):format(label:lower(),
+                                                       format_int(s.lifetime_profit)));
+    end
+    if (s.share_last_found[1]) then
+        for _, name in ipairs(s.rare_items) do
+            local epoch = type(s.last_found) == 'table' and
+                              tonumber(s.last_found[name]) or 0;
+            if (epoch ~= nil and epoch > 0) then
+                table.insert(parts, ('Last %s %s'):format(title_case(name),
+                                                          os.date('%m/%d %H:%M', epoch)));
+            end
+        end
+    end
+    return parts;
+end
+
+-- Joins the parts with " | " into messages of at most SHARE_MAX_LEN characters.
+local function share_messages()
+    local parts = share_parts();
+    local prefix = trim(hxiclam.settings.share_prefix[1] or '');
+    local msgs = {};
+    local current = prefix;
+    for _, part in ipairs(parts) do
+        -- < and > would be read by the game as chat tags like <me>
+        part = part:gsub('[<>]', '');
+        local fresh = current == prefix; -- nothing added to this message yet
+        local candidate;
+        if (current == '') then
+            candidate = part;
+        elseif (fresh) then
+            candidate = current .. ' ' .. part;
+        else
+            candidate = current .. ' | ' .. part;
+        end
+        if (#candidate > SHARE_MAX_LEN and not fresh) then
+            table.insert(msgs, current);
+            current = prefix ~= '' and (prefix .. ' ' .. part) or part;
+        else
+            current = candidate;
+        end
+    end
+    if (current ~= '' and current ~= prefix) then table.insert(msgs, current); end
+    return msgs;
+end
+
+-- Sends the share to the given channel keys. tell_target is only used for 'tell'.
+local function share_send(keys, tell_target)
+    if (os.clock() < hxiclam.share_next) then
+        hxiclam.share_status = 'Wait a moment before sharing again.';
+        return;
+    end
+    local msgs = share_messages();
+    if (#msgs == 0) then
+        hxiclam.share_status = 'Nothing to share: tick at least one stat in the Share tab.';
+        return;
+    end
+
+    local cmds, sent, tell_err = {}, {}, false;
+    for _, c in ipairs(share_channels) do
+        if (keys[c[3]]) then
+            local prefix = c[2];
+            if (c[3] == 'tell') then
+                local who = (tell_target or ''):gsub('%s', '');
+                if (who == '') then
+                    tell_err = true;
+                    prefix = nil;
+                else
+                    prefix = '/t ' .. who;
+                    table.insert(sent, 'Tell ' .. who);
+                end
+            else
+                table.insert(sent, c[1]);
+            end
+            if (prefix ~= nil) then
+                for _, m in ipairs(msgs) do
+                    table.insert(cmds, prefix .. ' ' .. m);
+                end
+            end
+        end
+    end
+
+    if (#cmds == 0) then
+        hxiclam.share_status = tell_err and 'Type a name to send the tell to.' or
+                                   'Pick at least one channel.';
+        return;
+    end
+
+    for i, cmd in ipairs(cmds) do
+        if (i == 1) then
+            AshitaCore:GetChatManager():QueueCommand(1, cmd);
+        else
+            (function() AshitaCore:GetChatManager():QueueCommand(1, cmd); end):once(
+                (i - 1) * SHARE_GAP);
+        end
+    end
+    hxiclam.share_next = os.clock() + (#cmds - 1) * SHARE_GAP + 3;
+    hxiclam.share_status = ('Shared to %s at %s'):format(table.concat(sent, ', '),
+                                                         os.date('%H:%M:%S'));
+    if (tell_err) then
+        hxiclam.share_status = hxiclam.share_status ..
+                                   ' (no tell: type a name to send it to)';
+    end
+end
+
+-- Sends to the channels ticked in the Share tab.
+local function share_ticked()
+    share_send(hxiclam.settings.share_channels,
+               hxiclam.settings.share_tell_target[1]);
+end
+
+-- Screen flash: a full screen tinted window that fades out. Starts once the 10 second dig timer
+-- after a dig has run out (works even while the main window is hidden).
+local function render_flash()
+    local s = hxiclam.settings;
+
+    if (hxiclam.flash_pending) then
+        local last_dig_s = math.floor(s.last_dig / 1000.0);
+        if (ashita.time.clock()['s'] - last_dig_s >= 10) then
+            hxiclam.flash_pending = false;
+            if (s.flash_enabled[1]) then
+                hxiclam.flash_start = ashita.time.clock()['ms'];
+            end
+        end
+    end
+
+    if (hxiclam.flash_start == 0) then return; end
+    if (not AshitaCore:GetFontManager():GetVisible()) then return; end
+
+    local duration = math.max(50, s.flash_duration[1]);
+    local pulses = math.max(1, s.flash_pulses[1]);
+    local elapsed = ashita.time.clock()['ms'] - hxiclam.flash_start;
+    if (elapsed >= duration * pulses) then
+        hxiclam.flash_start = 0;
+        return;
+    end
+
+    -- each pulse starts at full strength and fades out
+    local fade = 1.0 - ((elapsed % duration) / duration);
+    local color = s.flash_color;
+
+    imgui.PushStyleColor(ImGuiCol_WindowBg, {color[1], color[2], color[3], 1.0});
+    local vars = 0;
+    if (ImGuiStyleVar_WindowRounding ~= nil) then
+        imgui.PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0);
+        vars = vars + 1;
+    end
+    if (ImGuiStyleVar_WindowBorderSize ~= nil) then
+        imgui.PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0);
+        vars = vars + 1;
+    end
+
+    imgui.SetNextWindowPos({0, 0}, ImGuiCond_Always);
+    imgui.SetNextWindowSize({8192, 8192}, ImGuiCond_Always);
+    imgui.SetNextWindowBgAlpha(s.flash_alpha[1] * color[4] * fade);
+    imgui.Begin('HXIClam##Flash', true,
+                bit.bor(ImGuiWindowFlags_NoDecoration, ImGuiWindowFlags_NoInputs,
+                        ImGuiWindowFlags_NoMove,
+                        ImGuiWindowFlags_NoSavedSettings,
+                        ImGuiWindowFlags_NoFocusOnAppearing));
+    imgui.End();
+
+    if (vars > 0) then imgui.PopStyleVar(vars); end
+    imgui.PopStyleColor(1);
+end
+
+local function item_name_text(name)
+    local style = tonumber(hxiclam.settings.items_name_style) or 1;
+    if (style == 2) then return name; end
+    if (style == 3) then return name:upper(); end
+    return title_case(name);
+end
+
+local function render_item_report()
+    local s = hxiclam.settings;
+    if (not s.items_enabled[1]) then return; end
+
+    local shown, hidden, stacks, total_count, total_weight, total_value =
+        item_rows();
+    if (stacks == 0) then return; end -- nothing in the bucket, nothing to report
+
+    imgui.Separator();
+    if (s.items_collapsible[1]) then
+        if (not imgui.CollapsingHeader('Bucket Items##items')) then return; end
+    else
+        imgui.Text('Bucket Items:');
+    end
+
+    for _, row in ipairs(shown) do
+        local line = '';
+        if (s.items_show_count[1]) then line = ('%sx '):format(row.count); end
+        if (s.items_show_name[1]) then line = line .. item_name_text(row.name); end
+
+        if (s.items_show_weight[1]) then
+            local mode = tonumber(s.items_weight_mode) or 1;
+            if (mode == 2) then
+                line = line .. ('  %spz ea'):format(format_int(row.unit_weight));
+            elseif (mode == 3) then
+                line = line .. ('  %spz (%spz ea)'):format(
+                           format_int(row.weight), format_int(row.unit_weight));
+            else
+                line = line .. ('  %spz'):format(format_int(row.weight));
+            end
+        end
+
+        if (s.items_show_value[1]) then
+            local mode = tonumber(s.items_value_mode) or 1;
+            if (mode == 2) then
+                line = line .. ('  @%sg ea'):format(format_int(row.price));
+            elseif (mode == 3) then
+                line = line .. ('  =%sg (%sg ea)'):format(format_int(row.value),
+                                                         format_int(row.price));
+            else
+                line = line .. ('  =%sg'):format(format_int(row.value));
+            end
+        end
+        line = trim(line);
+
+        if (s.items_highlight[1] and row.value > 0 and row.value >=
+            s.items_highlight_min[1]) then
+            imgui.TextColored(s.item_highlight_color, line);
+        else
+            imgui.Text(line);
+        end
+    end
+
+    if (hidden > 0) then imgui.Text(('(+%d hidden)'):format(hidden)); end
+
+    if (s.items_show_totals[1]) then
+        local line = 'Total:';
+        if (s.items_show_count[1]) then
+            line = line .. (' %s items'):format(format_int(total_count));
+        end
+        if (s.items_show_weight[1]) then
+            line = line .. ('  %spz'):format(format_int(total_weight));
+        end
+        if (s.items_show_value[1]) then
+            line = line .. ('  =%sg'):format(format_int(total_value));
+        end
+        imgui.Text(line);
+    end
+end
+
+----------------------------------------------------------------------------------------------------
+-- Settings editor
+----------------------------------------------------------------------------------------------------
+local function begin_tab_child(id, lines)
+    imgui.BeginChild(id, {
+        0, imgui.GetTextLineHeightWithSpacing() * (lines or MAX_HEIGHT_IN_LINES)
     }, ImGuiChildFlags_None, ImGuiWindowFlags_AlwaysAutoResize);
-    if (imgui.Checkbox('Visible', hxiclam.settings.visible)) then
+end
+
+local function section(title)
+    imgui.Separator();
+    imgui.Text(title);
+end
+
+local function render_general_config()
+    local s = hxiclam.settings;
+    begin_tab_child('settings_general');
+
+    imgui.Text('Window');
+    if (imgui.Checkbox('Visible', s.visible)) then
         -- if the checkbox is interacted with, reset the last_attempt
         -- to force the window back open
         hxiclam.last_attempt = ashita.time.clock()['ms'];
     end
     imgui.ShowHelp('Toggles if HXIClam is visible or not.');
-    imgui.Checkbox('Enable sound', hxiclam.settings.enable_tone);
+    imgui.Checkbox('Lock Window Position', s.lock_window);
+    imgui.ShowHelp('Stops the window from being dragged around.');
+    imgui.InputInt('Hide After Idle Minutes', s.auto_hide_minutes);
     imgui.ShowHelp(
-        'Enable/Disable a tone to be played when the dig timer is ready.');
-    imgui.SameLine();
-    if (imgui.BeginCombo('', hxiclam.settings.tone)) then
-        for k, v in pairs(hxiclam.settings.available_tones) do
-            local is_selected = k == hxiclam.settings.tone_selected_idx;
-            if (imgui.Selectable(v, is_selected)) then
-                hxiclam.settings.tone_selected_idx = k;
-                hxiclam.settings.tone = v;
-            end
-            if (is_selected) then imgui.SetItemDefaultFocus(); end
-        end
-        imgui.EndCombo();
-    end
-    imgui.SameLine();
-    if (imgui.ArrowButton("Tone_Test", ImGuiDir_Right)) then
-        ashita.misc.play_sound(("%stones/%s"):format(addon.path,
-                                                     hxiclam.settings.tone));
-    end
-    imgui.SliderFloat('Opacity', hxiclam.settings.opacity, 0.125, 1.0, '%.3f');
+        'Hides the window after this many minutes without clamming. 0 = never hide. /hxiclam show brings it back.');
+    imgui.SliderFloat('Opacity', s.opacity, 0.125, 1.0, '%.3f');
     imgui.ShowHelp('The opacity of the HXIClam window.');
-    imgui.SliderFloat('Font Scale', hxiclam.settings.font_scale, 0.1, 2.0,
-                      '%.3f');
+    imgui.SliderFloat('Font Scale', s.font_scale, 0.1, 2.0, '%.3f');
     imgui.ShowHelp('The scaling of the font size.');
-    imgui.SliderFloat('Weight Font Scale',
-                      hxiclam.settings.bucket_weight_font_scale, 0.1, 2.0,
+    imgui.SliderFloat('Weight Font Scale', s.bucket_weight_font_scale, 0.1, 2.0,
                       '%.3f');
     imgui.ShowHelp('The scaling of the font size for bucket weight.');
 
-    imgui.InputInt('Display Timeout', hxiclam.settings.display_timeout);
+    section('Session');
+    imgui.Checkbox('Reset Session On Load', s.reset_on_load);
     imgui.ShowHelp(
-        'How long should the display window stay open after the last dig.');
-    imgui.Checkbox('Reset Rewards On Load', hxiclam.settings.reset_on_load);
+        'Resets the session profit every time the addon is loaded or reloaded. The bucket and lifetime profit are never reset by this.');
+    imgui.Checkbox('Pause Gil/Hour When Idle', s.gph_pause_idle);
     imgui.ShowHelp(
-        'Toggles whether we reset rewards each time the addon is loaded.');
-    imgui.Checkbox('Enable Logging', hxiclam.settings.enable_logging);
+        'Stops the gil/hour clock at your last clamming action once you have been idle longer than the minutes below, so AFK time does not drag the rate down. This does not reset anything.');
+    imgui.InputInt('Pause Gil/Hour After Minutes', s.gph_pause_minutes);
+    imgui.ShowHelp('Idle minutes before the gil/hour clock pauses.');
+    imgui.Checkbox('Subtract Bucket Cost', s.clamming.bucket_subtract);
+    imgui.ShowHelp(
+        'Toggles if bucket costs are automatically subtracted from gil earned.');
+    imgui.Checkbox('Enable Logging', s.enable_logging);
     imgui.ShowHelp(
         'Toggles whether drops and bucket turnins are logged in a text file.');
-    imgui.SameLine();
-    imgui.EndChild();
-    imgui.Text('Clamming Display Settings');
-    imgui.BeginChild('clam_general', {
-        0, imgui.GetTextLineHeightWithSpacing() * MAX_HEIGHT_IN_LINES * 2 / 3
-    }, ImGuiChildFlags_None, ImGuiWindowFlags_AlwaysAutoResize);
-    if (imgui.RadioButton('Hide Session Stats',
-                          hxiclam.settings.session_view == 0)) then
-        hxiclam.settings.session_view = 0;
-    end
-    imgui.ShowHelp('Hides the session stats.');
-    imgui.SameLine();
-    if (imgui.RadioButton('Session Summary', hxiclam.settings.session_view == 1)) then
-        hxiclam.settings.session_view = 1;
-    end
-    imgui.ShowHelp('Shows only session stats as a summary.');
-    imgui.SameLine();
-    if (imgui.RadioButton('Session Details', hxiclam.settings.session_view == 2)) then
-        hxiclam.settings.session_view = 2;
-    end
-    imgui.ShowHelp('Shows full session details.');
-    if (imgui.RadioButton('Dig Timer Count Up',
-                          hxiclam.settings.dig_timer_countdown == false)) then
-        hxiclam.settings.dig_timer_countdown = false;
+
+    section('Dig Timer');
+    if (imgui.RadioButton('Dig Timer Count Up', s.dig_timer_countdown == false)) then
+        s.dig_timer_countdown = false;
     end
     imgui.ShowHelp('Dig timer will count up to 9 and then display Dig Ready.');
     imgui.SameLine();
-    if (imgui.RadioButton('Dig Timer Count Down',
-                          hxiclam.settings.dig_timer_countdown == true)) then
-        hxiclam.settings.dig_timer_countdown = true;
+    if (imgui.RadioButton('Dig Timer Count Down', s.dig_timer_countdown == true)) then
+        s.dig_timer_countdown = true;
     end
     imgui.ShowHelp(
         'Dig timer will count down from 10 and then display Dig Ready.');
-    imgui.Checkbox('Subtract Bucket Cost',
-                   hxiclam.settings.clamming.bucket_subtract);
-    imgui.ShowHelp(
-        'Toggles if bucket costs are automatically subtracted from gil earned.');
-    imgui.InputInt('Warning Weight Limit',
-                   hxiclam.settings.bucket_weight_warn_threshold);
-    imgui.ShowHelp(
-        'How much weight left in your bucket will turn the bucket weight to the warning bucket color.');
-    imgui.ColorEdit4('Warning Bucket Color',
-                     hxiclam.settings.bucket_weight_warn_color);
-    imgui.ShowHelp(
-        'The color bucket weight will turn when it reached the warning weight limit.');
-    imgui.InputInt('Critical Weight Limit',
-                   hxiclam.settings.bucket_weight_crit_threshold);
-    imgui.ShowHelp(
-        'How much weight left in your bucket will turn the bucket weight to the critical bucket color.');
-    imgui.ColorEdit4('Critical Bucket Color',
-                     hxiclam.settings.bucket_weight_crit_color);
-    imgui.ShowHelp(
-        'The color bucket weight will turn when it reached the critical weight limit.');
-    imgui.ColorEdit4('Dig Timer Ready Color',
-                     hxiclam.settings.dig_timer_ready_color);
-    imgui.ShowHelp('The color dig timer will turn when it reaches Dig Ready.');
-    imgui.Separator();
 
-    imgui.Checkbox('Enable Bucket Total Colors',
-                   hxiclam.settings.enable_bucket_total_color);
+    section('Sound');
+    imgui.Checkbox('Enable sound', s.enable_tone);
+    imgui.ShowHelp(
+        'Enable/Disable a tone to be played when the dig timer is ready.');
+    local picked_tone = tone_combo('Dig Ready Sound##tone', s.tone);
+    if (picked_tone ~= nil) then s.tone = picked_tone; end
+    imgui.ShowHelp(
+        'The sound played when the dig timer is ready. Any .wav file you put in the hxiclam tones folder shows up here after pressing Refresh Sounds.');
+    imgui.SameLine();
+    if (imgui.ArrowButton('Tone_Test', ImGuiDir_Right)) then
+        play_tone_file(s.tone, s.tone_volume[1]);
+    end
+    imgui.SliderInt('Dig Ready Volume', s.tone_volume, 0, 100, '%d%%');
+    imgui.ShowHelp(
+        'Volume of the dig ready sound (100 = the file as it is). Press the arrow to hear it.');
+    if (imgui.Button('Refresh Sounds')) then update_tones(); end
+    imgui.ShowHelp('Reads the tones folder again (after adding or removing .wav files).');
+
+    section('Dig Ready Flash');
+    imgui.Checkbox('Flash Screen When Ready', s.flash_enabled);
+    imgui.ShowHelp(
+        'Flashes the screen once the dig timer runs out and you can dig again. It works even while the HXIClam window is hidden.');
+    imgui.ColorEdit4('Flash Color', s.flash_color);
+    imgui.SliderFloat('Flash Opacity', s.flash_alpha, 0.05, 1.0, '%.2f');
+    imgui.ShowHelp('How strong the flash is at its brightest.');
+    imgui.InputInt('Flash Length (ms)', s.flash_duration);
+    imgui.ShowHelp('How long one flash takes to fade out, in milliseconds.');
+    imgui.InputInt('Flash Pulses', s.flash_pulses);
+    imgui.ShowHelp('How many times it flashes in a row.');
+    if (imgui.Button('Test Flash')) then
+        hxiclam.flash_start = ashita.time.clock()['ms'];
+    end
+
+    section('Bucket Weight Colors');
+    imgui.InputInt('Warning Weight Limit', s.bucket_weight_warn_threshold);
+    imgui.ShowHelp(
+        'How much weight left in your bucket will turn the bucket weight to the warning color.');
+    imgui.InputInt('Critical Weight Limit', s.bucket_weight_crit_threshold);
+    imgui.ShowHelp(
+        'How much weight left in your bucket will turn the bucket weight to the critical color.');
+
+    section('Fragile Bucket Warning');
+    imgui.Checkbox('Warn On Fragile Bucket', s.bucket_break_warn);
+    imgui.ShowHelp(
+        'Shows a warning line in the window while you hold a bucket whose capacity is at least the value below (e.g. 200 ponze buckets break easily).');
+    imgui.InputInt('Warn At Capacity', s.bucket_break_capacity);
+    imgui.ShowHelp('The bucket capacity (the number after the slash) that triggers the warning.');
+    imgui.ColorEdit4('Warning Color', s.bucket_break_color);
+
+    section('Turn In Bucket Warning');
+    imgui.Checkbox('Warn To Turn In Bucket', s.turnin_warn);
+    imgui.ShowHelp(
+        'Shows "Consider turning in bucket!" in the window once the bucket weight turns the color picked below (e.g. red at 45/50 or 95/100 with the default limits).');
+    local level_pick = combo_pick('Warn When Weight Turns##turnin_level',
+                                  tonumber(s.turnin_warn_level) or 2, {
+        'Warning Color (Warning Weight Limit)',
+        'Critical Color (Critical Weight Limit)'
+    });
+    if (level_pick ~= nil) then s.turnin_warn_level = level_pick; end
+    imgui.ShowHelp(
+        'Which bucket weight color triggers the warning. The limits are set under Bucket Weight Colors above.');
+    imgui.ColorEdit4('Turn In Warning Color', s.turnin_warn_color);
+    imgui.Checkbox('Also Print In Chat', s.turnin_warn_chat);
+    imgui.ShowHelp('Prints the warning in the chat log once per bucket.');
+    imgui.Checkbox('Also Play A Sound', s.turnin_warn_sound);
+    imgui.ShowHelp('Plays a sound once per bucket when the warning starts.');
+    local picked_warn = tone_combo('Warning Sound##turnin_tone', s.turnin_warn_tone);
+    if (picked_warn ~= nil) then s.turnin_warn_tone = picked_warn; end
+    imgui.SameLine();
+    if (imgui.ArrowButton('Turnin_Tone_Test', ImGuiDir_Right)) then
+        play_tone_file(s.turnin_warn_tone, s.turnin_warn_volume[1]);
+    end
+    imgui.SliderInt('Warning Volume', s.turnin_warn_volume, 0, 100, '%d%%');
+
+    section('Bucket Total Colors');
+    imgui.Checkbox('Enable Bucket Total Colors', s.enable_bucket_total_color);
     imgui.ShowHelp(
         'Enable or disable coloring of bucket profit/revenue based on gil values.');
-    imgui.ColorEdit4('Negative Value Bucket Color',
-                     hxiclam.settings.negative_value_bucket_color);
+    imgui.InputInt('Mid Value Bucket Threshold', s.mid_value_bucket_threshold);
     imgui.ShowHelp(
-        'The color profit/revenue will turn if the total is less than or equal to 0.');
-    imgui.InputInt('Mid Value Bucket Threshold',
-                   hxiclam.settings.mid_value_bucket_threshold);
+        'The profit/revenue threshold to color with the Mid Value color.');
+    imgui.InputInt('High Value Bucket Threshold', s.high_value_bucket_threshold);
     imgui.ShowHelp(
-        'The profit/reveunue threshold to color with Mid Value Bucket Color.');
-    imgui.ColorEdit4('Mid Value Bucket Color',
-                     hxiclam.settings.mid_value_bucket_color);
-    imgui.ShowHelp(
-        'The color profit/revenue will turn if the total is equal or more than Mid Value Bucket Threshold and less than High Value Bucket Threshold.');
-    imgui.InputInt('High Value Bucket Threshold',
-                   hxiclam.settings.high_value_bucket_threshold);
-    imgui.ShowHelp(
-        'The profit/reveunue threshold to color with High Value Bucket Color.');
-    imgui.ColorEdit4('High Value Bucket Color',
-                     hxiclam.settings.high_value_bucket_color);
-    imgui.ShowHelp(
-        'The color profit/revenue will turn if the total equal or more than Mid Value Bucket Threshold.');
-    imgui.Separator();
+        'The profit/revenue threshold to color with the High Value color.');
 
-    imgui.Checkbox('Enable Item Colors', hxiclam.settings.enable_item_color);
-    imgui.ShowHelp(
-        'Enable or disable coloring of items in your bucket based on gil values.');
-    imgui.ColorEdit4('Zero Value Item Color',
-                     hxiclam.settings.zero_value_item_color);
-    imgui.ShowHelp('The color items will turn if their value is 0.');
-    imgui.InputInt('Mid Tier Gil Threshold',
-                   hxiclam.settings.mid_tier_gil_threshold);
-    imgui.ShowHelp(
-        'How much gil an item is worth to color it Mid Tier Item Color.');
-    imgui.ColorEdit4('Mid Tier Item Color', hxiclam.settings.mid_tier_item_color);
-    imgui.ShowHelp(
-        'The color items will turn if their value is equal to or more than Mid Tier Gil Threshold.');
-    imgui.InputInt('High Tier Gil Threshold',
-                   hxiclam.settings.high_tier_gil_threshold);
-    imgui.ShowHelp(
-        'How much gil an item is worth to color it High Tier Item Color.');
-    imgui.ColorEdit4('High Tier Item Color',
-                     hxiclam.settings.high_tier_item_color);
-    imgui.ShowHelp(
-        'The color items will turn if their value is equal to or more than High Tier Gil Threshold.');
     imgui.EndChild();
 end
 
-local function render_item_price_config(settings)
-    imgui.Text('Item Prices');
-    imgui.BeginChild('settings_general', {
-        0, imgui.GetTextLineHeightWithSpacing() * MAX_HEIGHT_IN_LINES
-    }, ImGuiChildFlags_None, ImGuiWindowFlags_AlwaysAutoResize);
+-- The rows of the window that can be switched on/off: {setting key, label, help}
+local display_toggles = {
+    {'show_header', 'Header', 'The "Bucket Stats:" title.'},
+    {'show_checkmark', 'Bucket Checkmark', 'Green when a bucket is in use, red when not.'},
+    {'show_bucket_weight', 'Bucket Weight', 'Weight in the bucket / bucket capacity.'},
+    {'show_dig_timer', 'Dig Timer', 'The dig timer (the ready sound still plays when hidden).'},
+    {'show_bucket_profit', 'Bucket Profit', 'Profit (or revenue) of the current bucket.'},
+    {'show_session_profit', 'Session Profit', 'Profit of the current session.'},
+    {'show_gph', 'Gil/Hour', 'Gil per hour of the current session.'},
+    {'show_reset_button', 'Reset Session Button', 'A button in the window that resets the session profit.'},
+    {'show_prev_sessions', 'Previous Sessions', 'The list of finished sessions.'},
+    {'show_skill', 'Clamming Skill', 'Your clamming skill (read from the skill-up chat message).'},
+    {'show_skill_rank', 'Skill Rank Name', 'Shows the rank name (Amateur, Recruit...) after the skill.'},
+    {'show_skillups_per_hour', 'Skill-Ups Per Hour', 'Average skill-ups per hour this session, under the clamming skill.'},
+    {'show_rare_items', 'Last Found Items', 'The last found date/time rows for the tracked items.'},
+    {'show_lifetime', 'Lifetime Profit', 'Lifetime profit (never resets unless you reset it).'},
+    {'show_share_button', 'Share Button', 'A Share button in the window to send your stats to a chat channel.'},
+    {'show_characters', 'Other Characters', 'A collapsible list of your other characters (skill, bucket, lifetime).'}
+};
 
+local function render_display_config()
+    local s = hxiclam.settings;
+    begin_tab_child('settings_display');
+
+    imgui.Text('Window Rows');
+    for _, t in ipairs(display_toggles) do
+        imgui.Checkbox(t[2], s[t[1]]);
+        imgui.ShowHelp(t[3]);
+    end
+    imgui.Checkbox('Confirm Before Reset', s.reset_confirm);
+    imgui.ShowHelp(
+        'The window reset button asks for a second click (within 3 seconds) so it is not pressed by accident.');
+
+    section('Previous Sessions');
+    imgui.Checkbox('Collapsible##prev_sessions', s.prev_sessions_collapsible);
+    imgui.ShowHelp('Puts the previous sessions under a header you can click to open/close.');
+    imgui.InputInt('Sessions Shown', s.prev_sessions_shown);
+    imgui.ShowHelp('How many finished sessions to list (the last 10 are kept).');
+
+    section('Last Found Items');
+    imgui.Checkbox('Collapsible##rare_items', s.rare_collapsible);
+    imgui.ShowHelp('Puts the last found items under a header you can click to open/close.');
+    -- the editor keeps its own text buffer so a new empty line isn't swallowed while typing
+    if (hxiclam.rare_buf == nil) then
+        hxiclam.rare_buf = T {table.concat(s.rare_items, '\n')};
+    end
+    if (imgui.InputTextMultiline('##rare_items', hxiclam.rare_buf, 2048, {
+        0, imgui.GetTextLineHeightWithSpacing() * 5
+    })) then
+        local list = {};
+        for _, line in ipairs(split(hxiclam.rare_buf[1], '\n')) do
+            local name = trim(line):lower();
+            if (name ~= '') then table.insert(list, name); end
+        end
+        s.rare_items = list;
+    end
+    imgui.ShowHelp(
+        'One item per line, lowercase item names exactly as they appear when found (e.g. tropical clam). Each one gets a row showing when it was last dug up.');
+
+    local fmt_labels = {};
+    for i, fmt in ipairs(time_formats) do fmt_labels[i] = os.date(fmt); end
+    local picked = combo_pick('Time Format', tonumber(s.time_format_idx) or 1,
+                              fmt_labels);
+    if (picked ~= nil) then s.time_format_idx = picked; end
+    imgui.Checkbox('Show How Long Ago', s.show_relative_time);
+    imgui.ShowHelp('Adds e.g. (2h 15m ago) after the date/time.');
+
+    imgui.EndChild();
+end
+
+local function render_items_config()
+    local s = hxiclam.settings;
+    begin_tab_child('settings_items');
+
+    imgui.Text('Per Item Report');
+    imgui.Checkbox('Show Item Report', s.items_enabled);
+    imgui.ShowHelp(
+        'Lists every item in the bucket. Turn this off to hide the whole report.');
+    imgui.Checkbox('Collapsible', s.items_collapsible);
+    imgui.ShowHelp('Puts the report under a header you can click to open/close.');
+
+    section('Columns');
+    imgui.Checkbox('Name', s.items_show_name);
+    imgui.ShowHelp('The item name.');
+    local name_pick = combo_pick('Name Style##name_style',
+                                 tonumber(s.items_name_style) or 1,
+                                 {'Title Case', 'lowercase', 'UPPERCASE'});
+    if (name_pick ~= nil) then s.items_name_style = name_pick; end
+
+    imgui.Checkbox('Count', s.items_show_count);
+    imgui.ShowHelp('How many of the item you have (3x).');
+
+    imgui.Checkbox('Weight', s.items_show_weight);
+    imgui.ShowHelp('Weight in ponzes.');
+    local weight_pick = combo_pick('Weight Shows##weight_mode',
+                                   tonumber(s.items_weight_mode) or 1,
+                                   {'Stack Total', 'Each', 'Both'});
+    if (weight_pick ~= nil) then s.items_weight_mode = weight_pick; end
+
+    imgui.Checkbox('Value', s.items_show_value);
+    imgui.ShowHelp('Gil value.');
+    local value_pick = combo_pick('Value Shows##value_mode',
+                                  tonumber(s.items_value_mode) or 1,
+                                  {'Stack Total', 'Price Each', 'Both'});
+    if (value_pick ~= nil) then s.items_value_mode = value_pick; end
+    imgui.ShowHelp(
+        'The prices and weights come from the Item Price and Item Weight tabs.');
+
+    imgui.Checkbox('Totals Line', s.items_show_totals);
+    imgui.ShowHelp(
+        'A line with the totals of the whole bucket (uses the Count/Weight/Value columns that are on).');
+
+    section('Sorting');
+    local picked = combo_pick('Sort By', tonumber(s.items_sort_by) or 1,
+                              {'Name', 'Count', 'Value', 'Weight'});
+    if (picked ~= nil) then s.items_sort_by = picked; end
+    imgui.Checkbox('Descending', s.items_sort_desc);
+    imgui.ShowHelp('Reverses the sort order (highest first).');
+
+    section('Filters');
+    imgui.Checkbox('Hide 0g Items', s.items_hide_zero);
+    imgui.ShowHelp('Hides items that have no price set or are worth nothing.');
+    imgui.InputInt('Hide Stacks Worth Less Than', s.items_min_value);
+    imgui.ShowHelp(
+        'Hides item stacks worth less than this many gil. 0 = hide nothing. The totals still count them.');
+    imgui.InputInt('Max Rows', s.items_max_rows);
+    imgui.ShowHelp('Only list this many items (after sorting). 0 = list all.');
+
+    section('Highlight');
+    imgui.Checkbox('Highlight Valuable Stacks', s.items_highlight);
+    imgui.ShowHelp('Colors stacks worth at least the value below.');
+    imgui.InputInt('Highlight At Value', s.items_highlight_min);
+    imgui.ShowHelp('Minimum stack value in gil to highlight.');
+
+    imgui.EndChild();
+end
+
+local function render_share_config()
+    local s = hxiclam.settings;
+    begin_tab_child('settings_share');
+
+    imgui.Text('Channels');
+    imgui.ShowHelp(
+        'The Share button (and /hxiclam share) sends to every ticked channel, 2 seconds apart.');
+    if (type(s.share_channels) ~= 'table') then s.share_channels = {}; end
+    for i, c in ipairs(share_channels) do
+        if (i > 1 and (i - 1) % 4 ~= 0) then imgui.SameLine(); end
+        local v = {s.share_channels[c[3]] == true};
+        if (imgui.Checkbox(c[1] .. '##share_ch_' .. c[3], v)) then
+            s.share_channels[c[3]] = v[1];
+        end
+    end
+    imgui.InputText('Tell Name##share_tell', s.share_tell_target, 32);
+    imgui.ShowHelp('Who the tell goes to when Tell is ticked.');
+    imgui.InputText('Message Prefix##share_prefix', s.share_prefix, 32);
+    imgui.ShowHelp('Text put at the start of each message. Leave empty for none.');
+
+    section('What To Share');
+    for i, f in ipairs(share_fields) do
+        if (i % 2 == 0) then imgui.SameLine(220); end
+        imgui.Checkbox(f[2] .. '##' .. f[1], s[f[1]]);
+    end
+
+    section('Preview');
+    local msgs = share_messages();
+    if (#msgs == 0) then
+        imgui.TextDisabled('(nothing ticked to share)');
+    else
+        for _, m in ipairs(msgs) do imgui.TextWrapped(m); end
+    end
+
+    imgui.Spacing();
+    if (imgui.Button('Share Now')) then share_ticked(); end
+    if (hxiclam.share_status ~= nil) then
+        imgui.SameLine();
+        imgui.TextDisabled(hxiclam.share_status);
+    end
+
+    imgui.EndChild();
+end
+
+local function render_characters_config()
+    begin_tab_child('settings_characters');
+
+    imgui.Text('Characters');
+    imgui.ShowHelp(
+        'Settings, buckets and logs are saved per character automatically. Each character also saves a summary here when it clams, so you can see all of them from any character.');
+    local list = get_characters();
+    if (#list == 0) then
+        imgui.TextDisabled('No characters saved yet. Each character shows up after it clams once.');
+    else
+        local cols = {0, 110, 210, 300, 400};
+        local headers = {'Name', 'Skill', 'Bucket', 'Lifetime', 'Last Active'};
+        for i, h in ipairs(headers) do
+            if (i > 1) then imgui.SameLine(cols[i]); end
+            imgui.Text(h);
+        end
+        imgui.Separator();
+        local total = 0;
+        for _, c in ipairs(list) do
+            local mine = c.name == logs.char_name;
+            local cells = {
+                c.name .. (mine and ' *' or ''), ('%.1f'):format(c.skill),
+                c.active and ('%s/%s'):format(tostring(c.weight), tostring(c.capacity)) or '--',
+                format_int(c.lifetime) .. 'g',
+                c.last_activity > 0 and format_ago(os.time() - c.last_activity) or '--'
+            };
+            for i, text in ipairs(cells) do
+                if (i > 1) then imgui.SameLine(cols[i]); end
+                imgui.Text(tostring(text));
+            end
+            total = total + c.lifetime;
+        end
+        imgui.Separator();
+        imgui.Text('All characters lifetime: ' .. format_int(total) .. 'g');
+        imgui.TextDisabled('* = the character you are on');
+    end
+
+    imgui.EndChild();
+end
+
+local function render_theme_config()
+    local s = hxiclam.settings;
+    begin_tab_child('settings_theme');
+
+    imgui.Text('Theme: ' .. tostring(s.theme_name));
+    imgui.Checkbox('Use Theme Colors', s.use_theme);
+    imgui.ShowHelp(
+        'Off = the window uses the default ImGui colors for background, text, border and separators.');
+    imgui.Checkbox('Apply To Editor', s.theme_editor);
+    imgui.ShowHelp('Also uses the theme for this settings window.');
+
+    section('Presets');
+    local picked = combo_pick('##theme_preset', hxiclam.theme_pick, theme_names);
+    if (picked ~= nil) then hxiclam.theme_pick = picked; end
+    imgui.SameLine();
+    if (imgui.Button('Apply Preset')) then
+        apply_theme(theme_names[hxiclam.theme_pick]);
+    end
+    imgui.ShowHelp(
+        'Copies the preset colors into the color settings below. You can tweak them afterwards.');
+
+    section('Window');
+    imgui.SliderFloat('Corner Rounding', s.window_rounding, 0.0, 12.0, '%.1f');
+    imgui.Checkbox('Window Border', s.window_border);
+
+    section('Colors');
+    local function color(label, key, help)
+        if (imgui.ColorEdit4(label, s[key])) then s.theme_name = 'Custom'; end
+        imgui.ShowHelp(help);
+    end
+    color('Window Background', 'window_bg_color',
+          'Background color (the opacity slider in General still controls its transparency).');
+    color('Text', 'text_color', 'Main text color.');
+    color('Border', 'border_color', 'Window border color (needs Window Border on).');
+    color('Separator', 'separator_color', 'Color of the lines between sections.');
+    color('Checkmark In Use', 'check_on_color', 'Checkmark color while a bucket is in use.');
+    color('Checkmark Not In Use', 'check_off_color', 'Checkmark color while no bucket is in use.');
+    color('Warning Bucket', 'bucket_weight_warn_color', 'Bucket weight at the warning limit.');
+    color('Critical Bucket', 'bucket_weight_crit_color', 'Bucket weight at the critical limit.');
+    color('Dig Timer Ready', 'dig_timer_ready_color', 'The color of Dig Ready.');
+    color('Negative Value', 'negative_value_bucket_color', 'Profit at or below 0.');
+    color('Mid Value', 'mid_value_bucket_color', 'Profit at or above the mid threshold.');
+    color('High Value', 'high_value_bucket_color', 'Profit at or above the high threshold.');
+    color('Item Highlight', 'item_highlight_color', 'Highlighted valuable item stacks.');
+
+    imgui.EndChild();
+end
+
+----------------------------------------------------------------------------------------------------
+-- Item price / weight list editor
+-- Both lists are still stored as "itemname:value" lines in the settings (same format as before,
+-- so existing settings files keep working). The editor parses them into entries each frame,
+-- changes the entries, and writes the whole list back sorted by name.
+----------------------------------------------------------------------------------------------------
+local list_editors = {
+    price = {
+        key = 'item_index',
+        defaults = data.ItemIndex,
+        label = 'Price',
+        unit = 'g',
+        other = 'weight',
+        default_step_idx = 5, -- 100
+        apply = update_pricing
+    },
+    weight = {
+        key = 'item_weight_index',
+        defaults = data.ItemWeightIndex,
+        label = 'Weight',
+        unit = 'pz',
+        other = 'price',
+        default_step_idx = 1, -- 1
+        apply = update_weights
+    }
+};
+
+local step_options = {1, 5, 10, 50, 100, 500, 1000};
+local step_labels = {'1', '5', '10', '50', '100', '500', '1000'};
+local sort_options = {
+    'Name (A-Z)', 'Name (Z-A)', 'Value (Low-High)', 'Value (High-Low)'
+};
+local bulk_options = {
+    'Set To', 'Add', 'Subtract', 'Increase By %', 'Decrease By %'
+};
+
+local list_states = {};
+local function list_state(id)
+    local st = list_states[id];
+    if (st == nil) then
+        st = {
+            filter = T {''},
+            new_name = T {''},
+            new_value = T {0},
+            raw = T {false}, -- raw text mode (the old multiline editor)
+            raw_buf = nil,
+            step_idx = list_editors[id].default_step_idx,
+            sort_idx = 1,
+            bulk_idx = 1,
+            bulk_amount = T {0},
+            selected = {}, -- item name -> true
+            confirm_until = 0, -- clock ms until which "Remove Selected" asks to confirm
+            message = '',
+            message_until = 0
+        };
+        list_states[id] = st;
+    end
+    return st;
+end
+
+local function say(st, text)
+    st.message = text;
+    st.message_until = ashita.time.clock()['ms'] + 4000;
+end
+
+local function round(v) return math.floor(v + 0.5); end
+
+local function num_text(v)
+    v = tonumber(v) or 0;
+    if (v == math.floor(v)) then return ('%d'):format(v); end
+    return tostring(v);
+end
+
+-- {"tropical clam:5000", ...} -> {{name = 'tropical clam', value = 5000}, ...}
+-- A line without a number gets the value 0. Duplicate names keep the last value.
+local function parse_entries(list)
+    local entries, index = {}, {};
+    for _, line in ipairs(list or {}) do
+        local name, rest = tostring(line):match('^(.-):(.*)$');
+        if (name == nil) then name, rest = tostring(line), '0'; end
+        name = trim(name):lower();
+        local value = tonumber(trim(rest)) or 0;
+        if (name ~= '') then
+            if (index[name] ~= nil) then
+                entries[index[name]].value = value;
+            else
+                table.insert(entries, {name = name, value = value});
+                index[name] = #entries;
+            end
+        end
+    end
+    return entries;
+end
+
+-- Writes the entries back to the settings (sorted by name) and refreshes the lookup tables.
+local function commit_entries(cfg, entries)
+    table.sort(entries, function(a, b) return a.name < b.name; end);
+    local list = {};
+    for _, e in ipairs(entries) do
+        table.insert(list, e.name .. ':' .. num_text(e.value));
+    end
+    hxiclam.settings[cfg.key] = list;
+    cfg.apply();
+end
+
+local function entry_matches(e, filter)
+    filter = trim(filter or ''):lower();
+    return filter == '' or e.name:find(filter, 1, true) ~= nil;
+end
+
+local function apply_bulk(value, mode, amount)
+    if (mode == 2) then return value + amount; end
+    if (mode == 3) then return value - amount; end
+    if (mode == 4) then return value * (1 + amount / 100); end
+    if (mode == 5) then return value * (1 - amount / 100); end
+    return amount;
+end
+
+local function render_list_editor(id)
+    local cfg = list_editors[id];
+    local other = list_editors[cfg.other];
+    local st = list_state(id);
+    local s = hxiclam.settings;
+    local now = ashita.time.clock()['ms'];
+
+    local entries = parse_entries(s[cfg.key]);
+    local have = {};
+    for _, e in ipairs(entries) do have[e.name] = true; end
+
+    -- Raw text mode: the plain "itemname:value" text box for bulk pasting / editing.
+    if (imgui.Checkbox('Raw Text Mode##raw_' .. id, st.raw)) then
+        st.raw_buf = nil;
+    end
+    imgui.ShowHelp(
+        'Edit the whole list as plain text, one itemname:value per line (for pasting a list in). Changes apply as you type.');
+    if (st.raw[1]) then
+        if (st.raw_buf == nil) then
+            st.raw_buf = T {table.concat(s[cfg.key], '\n')};
+        end
+        if (imgui.InputTextMultiline('##raw_text_' .. id, st.raw_buf, 8192, {
+            0, imgui.GetTextLineHeightWithSpacing() * (MAX_HEIGHT_IN_LINES - 4)
+        })) then
+            s[cfg.key] = split(st.raw_buf[1], '\n');
+            cfg.apply();
+        end
+        return;
+    end
+
+    imgui.SameLine();
+    imgui.Text(('%d items'):format(#entries));
+    imgui.SameLine();
+    if (imgui.Button('Add Missing Defaults##defaults_' .. id)) then
+        local added = 0;
+        for _, d in ipairs(parse_entries(cfg.defaults)) do
+            if (not have[d.name]) then
+                table.insert(entries, d);
+                have[d.name] = true;
+                added = added + 1;
+            end
+        end
+        if (added > 0) then commit_entries(cfg, entries); end
+        say(st, ('Added %d missing default item(s).'):format(added));
+    end
+    imgui.ShowHelp(
+        'Adds every item from the built-in default list that is not in your list yet. Items you already have are not changed.');
+
+    -- Filter / sort / step
+    imgui.PushItemWidth(180);
+    imgui.InputText('Filter##filter_' .. id, st.filter, 64);
+    imgui.PopItemWidth();
+    imgui.ShowHelp('Only lists items whose name contains this text.');
+
+    imgui.PushItemWidth(180);
+    local sort_pick = combo_pick('Sort##sort_' .. id, st.sort_idx, sort_options);
+    imgui.PopItemWidth();
+    if (sort_pick ~= nil) then st.sort_idx = sort_pick; end
+    imgui.SameLine();
+    imgui.PushItemWidth(80);
+    local step_pick = combo_pick('+/- Step##step_' .. id, st.step_idx,
+                                 step_labels);
+    imgui.PopItemWidth();
+    if (step_pick ~= nil) then st.step_idx = step_pick; end
+    imgui.ShowHelp('How much the + and - buttons on each row change the value.');
+    local step = step_options[st.step_idx] or 1;
+
+    -- Add / update one item
+    section('Add Item');
+    imgui.PushItemWidth(180);
+    imgui.InputText('Name##new_name_' .. id, st.new_name, 64);
+    imgui.PopItemWidth();
+    imgui.ShowHelp('Lowercase item name exactly as it appears when found.');
+    imgui.PushItemWidth(120);
+    imgui.InputInt(cfg.label .. '##new_value_' .. id, st.new_value);
+    imgui.PopItemWidth();
+    imgui.SameLine();
+    if (imgui.Button('Add / Update##add_' .. id)) then
+        local name = trim(st.new_name[1]):lower();
+        if (name == '') then
+            say(st, 'Type an item name first.');
+        else
+            local value = math.max(0, st.new_value[1]);
+            local found = false;
+            for _, e in ipairs(entries) do
+                if (e.name == name) then
+                    e.value = value;
+                    found = true;
+                end
+            end
+            if (not found) then
+                table.insert(entries, {name = name, value = value});
+            end
+            commit_entries(cfg, entries);
+            st.new_name[1] = '';
+            say(st, ('%s %s.'):format(found and 'Updated' or 'Added', name));
+        end
+    end
+    imgui.ShowHelp(
+        'Adds the item, or changes its value if it is already in the list.');
+
+    -- Dropdown of items that are in the other list but not in this one
+    local missing = {};
+    for _, e in ipairs(parse_entries(s[other.key])) do
+        if (not have[e.name]) then table.insert(missing, e.name); end
+    end
+    table.sort(missing);
+    imgui.PushItemWidth(240);
+    if (imgui.BeginCombo('Add From ' .. other.label .. ' List##other_' .. id,
+                         ('%d not in this list'):format(#missing))) then
+        for i, name in ipairs(missing) do
+            if (imgui.Selectable(name .. '##missing_' .. i)) then
+                table.insert(entries, {name = name, value = 0});
+                commit_entries(cfg, entries);
+                say(st, ('Added %s with a value of 0.'):format(name));
+                break;
+            end
+        end
+        imgui.EndCombo();
+    end
+    imgui.PopItemWidth();
+    imgui.ShowHelp(
+        'Lists items that have a ' .. other.label:lower() ..
+            ' but no ' .. cfg.label:lower() ..
+            ' yet. Picking one adds it with a value of 0 that you can then change.');
+
+    -- Selected items: remove / bulk change
+    section('Selected Items');
+    local sel_count = 0;
+    for _, e in ipairs(entries) do
+        if (st.selected[e.name]) then sel_count = sel_count + 1; end
+    end
+
+    if (imgui.Button('Select All Shown##selall_' .. id)) then
+        for _, e in ipairs(entries) do
+            if (entry_matches(e, st.filter[1])) then
+                st.selected[e.name] = true;
+            end
+        end
+    end
+    imgui.SameLine();
+    if (imgui.Button('Select None##selnone_' .. id)) then st.selected = {}; end
+    imgui.SameLine();
+    local confirming = now < st.confirm_until;
+    local remove_label = confirming and
+                             ('Click Again To Remove %d'):format(sel_count) or
+                             ('Remove Selected (%d)'):format(sel_count);
+    if (imgui.Button(remove_label .. '###remove_' .. id)) then
+        if (sel_count == 0) then
+            say(st, 'Nothing selected.');
+        elseif (not confirming) then
+            st.confirm_until = now + 3000;
+        else
+            local kept = {};
+            for _, e in ipairs(entries) do
+                if (not st.selected[e.name]) then table.insert(kept, e); end
+            end
+            commit_entries(cfg, kept);
+            entries = kept;
+            st.selected = {};
+            st.confirm_until = 0;
+            say(st, ('Removed %d item(s).'):format(sel_count));
+            sel_count = 0;
+        end
+    end
+    imgui.ShowHelp(
+        'Removes the checked items from the list. Asks for a second click within 3 seconds.');
+
+    imgui.PushItemWidth(150);
+    local bulk_pick = combo_pick('##bulk_' .. id, st.bulk_idx, bulk_options);
+    imgui.PopItemWidth();
+    if (bulk_pick ~= nil) then st.bulk_idx = bulk_pick; end
+    imgui.SameLine();
+    imgui.PushItemWidth(120);
+    imgui.InputInt('##bulk_amount_' .. id, st.bulk_amount);
+    imgui.PopItemWidth();
+    imgui.SameLine();
+    if (imgui.Button(('Apply To %d Selected###bulk_apply_' .. id):format(
+                         sel_count))) then
+        if (sel_count == 0) then
+            say(st, 'Nothing selected.');
+        else
+            for _, e in ipairs(entries) do
+                if (st.selected[e.name]) then
+                    e.value = math.max(0, round(
+                                           apply_bulk(e.value, st.bulk_idx,
+                                                      st.bulk_amount[1])));
+                end
+            end
+            commit_entries(cfg, entries);
+            say(st, ('Changed %d item(s).'):format(sel_count));
+        end
+    end
+    imgui.ShowHelp(
+        'Changes every checked item at once: set to a value, add/subtract an amount, or raise/lower by a percentage. Values never go below 0.');
+
+    -- The list
+    section('Items');
+    local view = {};
+    for _, e in ipairs(entries) do
+        if (entry_matches(e, st.filter[1])) then table.insert(view, e); end
+    end
+    table.sort(view, function(a, b)
+        if (st.sort_idx == 2) then
+            return a.name > b.name;
+        elseif (st.sort_idx == 3) then
+            if (a.value == b.value) then return a.name < b.name; end
+            return a.value < b.value;
+        elseif (st.sort_idx == 4) then
+            if (a.value == b.value) then return a.name < b.name; end
+            return a.value > b.value;
+        end
+        return a.name < b.name;
+    end);
+    imgui.Text(('Showing %d of %d'):format(#view, #entries));
+
+    imgui.BeginChild('list_' .. id, {
+        0, imgui.GetTextLineHeightWithSpacing() * 11
+    }, ImGuiChildFlags_None, 0);
+
+    local changed = false;
+    local remove_name = nil;
+    for _, e in ipairs(view) do
+        imgui.PushID(id .. ':' .. e.name);
+
+        local checked = T {st.selected[e.name] == true};
+        if (imgui.Checkbox('##sel', checked)) then
+            st.selected[e.name] = checked[1] or nil;
+        end
+        imgui.SameLine();
+        imgui.Text(e.name);
+        imgui.SameLine(240);
+
+        if (imgui.Button(' - ##dec')) then
+            e.value = math.max(0, e.value - step);
+            changed = true;
+        end
+        imgui.SameLine();
+        imgui.PushItemWidth(90);
+        local typed = T {math.floor(e.value)};
+        if (imgui.InputInt('##value', typed, 0, 0)) then
+            e.value = math.max(0, typed[1]);
+            changed = true;
+        end
+        imgui.PopItemWidth();
+        imgui.SameLine();
+        if (imgui.Button(' + ##inc')) then
+            e.value = e.value + step;
+            changed = true;
+        end
+        imgui.SameLine();
+        imgui.Text(cfg.unit);
+        imgui.SameLine();
+        if (imgui.Button(' X ##del')) then remove_name = e.name; end
+
+        imgui.PopID();
+    end
+    if (#view == 0) then imgui.Text('No matching items.'); end
+    imgui.EndChild();
+
+    if (remove_name ~= nil) then
+        local kept = {};
+        for _, e in ipairs(entries) do
+            if (e.name ~= remove_name) then table.insert(kept, e); end
+        end
+        st.selected[remove_name] = nil;
+        commit_entries(cfg, kept);
+        say(st, ('Removed %s.'):format(remove_name));
+    elseif (changed) then
+        commit_entries(cfg, entries);
+    end
+
+    if (st.message ~= '' and now < st.message_until) then
+        imgui.TextColored({1.0, 1.0, 0.4, 1.0}, st.message);
+    end
+end
+
+local function render_item_price_config()
+    begin_tab_child('settings_prices', MAX_HEIGHT_IN_LINES + 6);
+
+    imgui.Text('Item Prices');
     imgui.InputInt('Bucket Cost', hxiclam.settings.clamming.bucket_cost);
     imgui.ShowHelp('Cost of a single bucket.');
-
     imgui.Separator();
 
-    local temp_strings = T {};
-    temp_strings[1] = table.concat(hxiclam.settings.item_index, '\n');
-    if (imgui.InputTextMultiline('\nItem Prices', temp_strings, 8192, {
-        0, imgui.GetTextLineHeightWithSpacing() * (MAX_HEIGHT_IN_LINES - 3)
-    })) then
-        hxiclam.settings.item_index = split(temp_strings[1], '\n');
-        table.sort(hxiclam.settings.item_index);
-    end
-    imgui.ShowHelp(
-        'Individual items, lowercase, separated by : with price on right side.');
+    render_list_editor('price');
     imgui.EndChild();
 end
 
-local function render_item_weight_config(settings)
-    imgui.Text('Item Weights');
-    imgui.BeginChild('settings_general', {
-        0, imgui.GetTextLineHeightWithSpacing() * MAX_HEIGHT_IN_LINES
-    }, ImGuiChildFlags_None, ImGuiWindowFlags_AlwaysAutoResize);
+local function render_item_weight_config()
+    begin_tab_child('settings_weights', MAX_HEIGHT_IN_LINES + 6);
 
-    local temp_strings = T {};
-    temp_strings[1] = table.concat(hxiclam.settings.item_weight_index, '\n');
-    if (imgui.InputTextMultiline('\nItem Weights', temp_strings, 8192, {
-        0, imgui.GetTextLineHeightWithSpacing() * (MAX_HEIGHT_IN_LINES - 3)
-    })) then
-        hxiclam.settings.item_weight_index = split(temp_strings[1], '\n');
-        table.sort(hxiclam.settings.item_weight_index);
-    end
-    imgui.ShowHelp(
-        'Individual items, lowercase, separated by : with weight on right side.');
+    imgui.Text('Item Weights');
+    render_list_editor('weight');
     imgui.EndChild();
 end
 
 local function render_editor()
     if (not hxiclam.editor.is_open[1]) then return; end
 
+    local colors, vars = push_theme(true);
     imgui.SetNextWindowSize({0, 0}, ImGuiCond_Always);
     if (imgui.Begin('HXIClam##Config', hxiclam.editor.is_open,
                     ImGuiWindowFlags_AlwaysAutoResize)) then
 
-        -- imgui.SameLine();
         if (imgui.Button('Save Settings')) then
             settings.save();
             print(
@@ -550,7 +2496,17 @@ local function render_editor()
         end
         imgui.SameLine();
         if (imgui.Button('Reset Settings')) then
+            -- keep lifetime profit, session history, skill and last found times across a reset
+            local lifetime = hxiclam.settings.lifetime_profit;
+            local history = hxiclam.settings.session_history;
+            local skill = hxiclam.settings.clamming_skill;
+            local last_found = hxiclam.settings.last_found;
             settings.reset();
+            hxiclam.settings.lifetime_profit = lifetime;
+            hxiclam.settings.session_history = history;
+            hxiclam.settings.clamming_skill = skill;
+            hxiclam.settings.last_found = last_found;
+            hxiclam.rare_buf = nil;
             print(chat.header(addon.name):append(chat.message(
                                                      'Settings reset to defaults.')));
         end
@@ -566,10 +2522,10 @@ local function render_editor()
             print(chat.header(addon.name):append(
                       chat.message('Weights updated.')));
         end
-        if (imgui.Button('Clear Session')) then
-            clear_rewards();
-            print(chat.header(addon.name):append(
-                      chat.message('Cleared session.')));
+        if (imgui.Button('Reset Session')) then
+            clear_session();
+            print(chat.header(addon.name):append(chat.message(
+                                                     'Reset session profit.')));
         end
         imgui.SameLine();
         if (imgui.Button('Clear Bucket')) then
@@ -578,11 +2534,26 @@ local function render_editor()
                 chat.header(addon.name):append(chat.message('Cleared bucket.')));
         end
         imgui.SameLine();
+        if (imgui.Button('Rebuild Bucket')) then
+            local total = rebuild_bucket_from_log();
+            print(chat.header(addon.name):append(chat.message(
+                                                     total == nil and
+                                                         'No activity log found to rebuild the bucket from.' or
+                                                         ('Rebuilt bucket from activity log: %d items.'):format(
+                                                             total))));
+        end
+        imgui.SameLine();
         if (imgui.Button('Clear All')) then
-            clear_rewards();
+            clear_session();
             clear_bucket();
             print(chat.header(addon.name):append(chat.message(
-                                                     'Cleared session and bucket.')));
+                                                     'Cleared bucket and reset session profit.')));
+        end
+        imgui.SameLine();
+        if (imgui.Button('Reset Lifetime')) then
+            clear_lifetime();
+            print(chat.header(addon.name):append(chat.message(
+                                                     'Reset lifetime profit.')));
         end
 
         imgui.Separator();
@@ -590,15 +2561,35 @@ local function render_editor()
         if (imgui.BeginTabBar('##hxiclam_tabbar',
                               ImGuiTabBarFlags_NoCloseWithMiddleMouseButton)) then
             if (imgui.BeginTabItem('General', nil, 0)) then
-                render_general_config(settings);
+                render_general_config();
+                imgui.EndTabItem();
+            end
+            if (imgui.BeginTabItem('Display', nil, 0)) then
+                render_display_config();
+                imgui.EndTabItem();
+            end
+            if (imgui.BeginTabItem('Items', nil, 0)) then
+                render_items_config();
+                imgui.EndTabItem();
+            end
+            if (imgui.BeginTabItem('Share', nil, 0)) then
+                render_share_config();
+                imgui.EndTabItem();
+            end
+            if (imgui.BeginTabItem('Characters', nil, 0)) then
+                render_characters_config();
+                imgui.EndTabItem();
+            end
+            if (imgui.BeginTabItem('Theme', nil, 0)) then
+                render_theme_config();
                 imgui.EndTabItem();
             end
             if (imgui.BeginTabItem('Item Price', nil, 0)) then
-                render_item_price_config(settings);
+                render_item_price_config();
                 imgui.EndTabItem();
             end
             if (imgui.BeginTabItem('Item Weight', nil, 0)) then
-                render_item_weight_config(settings);
+                render_item_weight_config();
                 imgui.EndTabItem();
             end
             imgui.EndTabBar();
@@ -606,6 +2597,7 @@ local function render_editor()
 
     end
     imgui.End();
+    pop_theme(colors, vars);
 end
 
 --[[
@@ -618,6 +2610,26 @@ settings.register('settings', 'settings_update', function(s)
     settings.save();
     update_pricing();
     update_weights();
+    migrate_last_found();
+    hxiclam.rare_buf = nil;
+
+    -- The character name may not have been available when the addon first loaded
+    -- (e.g. autoloaded at the login screen), or this is a switch to another character, so
+    -- load this character's files. Nothing from the previous character is carried over.
+    local name = AshitaCore:GetMemoryManager():GetParty():GetMemberName(0);
+    if (name ~= nil and name:len() > 0) then logs.char_name = name; end
+    hxiclam.last_activity = read_last_activity();
+    hxiclam.last_attempt = ashita.time.clock()['ms'];
+    hxiclam.play_tone = false;
+    hxiclam.flash_pending = false;
+    hxiclam.flash_start = 0;
+    hxiclam.turnin_warned = false;
+    hxiclam.share_status = nil;
+    load_bucket_state();
+    load_bucket_data();
+    hxiclam.turnin_warned = turnin_warning_due(); -- don't re-announce a bucket that was already full
+    hxiclam.bucket_loaded_for = logs.char_name;
+    save_character_summary();
 end);
 
 --[[
@@ -628,14 +2640,26 @@ ashita.events.register('load', 'load_cb', function()
     update_pricing();
     update_weights();
     update_tones();
+    migrate_last_found();
+
+    -- Only the session profit is reset on load, the bucket is kept (it is restored from its
+    -- own file below).
     if (hxiclam.settings.reset_on_load[1]) then
-        print('Reset bucket and session on reload.');
-        clear_rewards();
-        clear_bucket();
+        print(chat.header(addon.name):append(chat.message(
+                                                 'Reset session on reload (bucket kept).')));
+        clear_session();
     end
 
     local name = AshitaCore:GetMemoryManager():GetParty():GetMemberName(0);
     if (name ~= nil and name:len() > 0) then logs.char_name = name; end
+
+    -- Pick up where the activity file left off so the last activity time survives reloads/relogs.
+    hxiclam.last_activity = read_last_activity();
+    load_bucket_state();
+    load_bucket_data();
+    hxiclam.turnin_warned = turnin_warning_due(); -- don't re-announce a bucket that was already full
+    hxiclam.bucket_loaded_for = logs.char_name;
+    save_character_summary();
 end);
 
 --[[
@@ -643,6 +2667,12 @@ end);
 * desc : Event called when the addon is being unloaded.
 --]]
 ashita.events.register('unload', 'unload_cb', function()
+    -- Write the bucket contents first so the file always matches what was on screen.
+    -- (Skipped if the bucket was never loaded, so an empty bucket can't overwrite the file.)
+    if (hxiclam.bucket_loaded_for ~= nil) then
+        save_bucket();
+        save_character_summary();
+    end
     -- Save the current settings..
     settings.save();
 end);
@@ -694,48 +2724,161 @@ ashita.events.register('command', 'command_cb', function(e)
         return;
     end
 
-    -- Handle: /hxiclam clear - Clears the current session and bucket info.
+    -- Handle: /hxiclam reset - Resets ONLY the session profit.
+    -- Handle: /hxiclam reset session - Resets ONLY the session profit.
+    -- Handle: /hxiclam reset lifetime - Resets the lifetime profit.
+    if (#args >= 2 and args[2]:any('reset')) then
+        if (#args == 3 and args[3]:any('lifetime')) then
+            clear_lifetime();
+            print(chat.header(addon.name):append(chat.message(
+                                                     'Reset hxiclam lifetime profit.')));
+        else
+            clear_session();
+            print(chat.header(addon.name):append(chat.message(
+                                                     'Reset hxiclam session profit.')));
+        end
+        return;
+    end
+
+    -- Handle: /hxiclam clear - Clears the current bucket and resets session profit.
     -- Handle: /hxiclam clear bucket - Clears the current bucket info.
-    -- Handle: /hxiclam clear session - Clears the current session info.
+    -- Handle: /hxiclam clear session - Resets the session profit.
     if (#args >= 2 and args[2]:any('clear')) then
         if (#args == 3 and args[3]:any('bucket')) then
             clear_bucket();
             print(chat.header(addon.name):append(chat.message(
                                                      'Cleared hxiclam bucket.')));
         elseif (#args == 3 and args[3]:any('session')) then
-            clear_rewards();
+            clear_session();
             print(chat.header(addon.name):append(chat.message(
-                                                     'Cleared hxiclam session.')));
+                                                     'Reset hxiclam session profit.')));
         else
-            clear_rewards();
+            clear_session();
             clear_bucket();
             print(chat.header(addon.name):append(chat.message(
-                                                     'Cleared hxiclam bucket and session.')));
+                                                     'Cleared hxiclam bucket and reset session profit.')));
         end
+        return;
+    end
+
+    -- Handle: /hxiclam bucket rebuild - Rebuilds the bucket from the activity log.
+    if (#args >= 3 and args[2]:any('bucket') and args[3]:any('rebuild')) then
+        local total = rebuild_bucket_from_log();
+        if (total == nil) then
+            print(chat.header(addon.name):append(chat.error(
+                                                     'No activity log found to rebuild the bucket from.')));
+        else
+            print(chat.header(addon.name):append(chat.message(
+                                                     ('Rebuilt bucket from activity log: %d items, weight %s/%s.'):format(
+                                                         total,
+                                                         tostring(hxiclam.settings.bucket_weight),
+                                                         tostring(hxiclam.settings.bucket_capacity)))));
+        end
+        return;
+    end
+
+    -- Handle: /hxiclam bucket on|off - Manually sets the bucket in-use status.
+    if (#args >= 3 and args[2]:any('bucket') and args[3]:any('on', 'off')) then
+        local active = args[3]:any('on') and true or false;
+        set_bucket_active(active);
+        print(chat.header(addon.name):append(chat.message(
+            active and 'Bucket marked as in use.' or 'Bucket marked as not in use.')));
+        return;
+    end
+
+    -- Handle: /hxiclam skill <value> - Manually sets the tracked clamming skill.
+    if (#args >= 3 and args[2]:any('skill')) then
+        local value = tonumber(args[3]);
+        if (value ~= nil and value >= 0) then
+            hxiclam.settings.clamming_skill = value;
+            print(chat.header(addon.name):append(chat.message(
+                                                     ('Clamming skill set to %.1f.'):format(
+                                                         value))));
+        else
+            print_help(true);
+        end
+        return;
+    end
+
+    -- Handle: /hxiclam share - Shares to the channels ticked in the Share tab.
+    -- Handle: /hxiclam share <s|p|l|l2|sh|yell> - Shares to that channel.
+    -- Handle: /hxiclam share t <name> - Shares in a tell to <name>.
+    if (#args >= 2 and args[2]:any('share')) then
+        if (#args == 2) then
+            share_ticked();
+        else
+            local map = {
+                s = 'say', say = 'say', p = 'party', party = 'party', l = 'ls',
+                ls = 'ls', linkshell = 'ls', l2 = 'ls2', ls2 = 'ls2',
+                linkshell2 = 'ls2', sh = 'shout', shout = 'shout', yell = 'yell',
+                t = 'tell', tell = 'tell'
+            };
+            local key = map[args[3]:lower()];
+            if (key == nil) then
+                print(chat.header(addon.name):append(chat.error(
+                                                         'Unknown channel. Use s, p, l, l2, sh, yell or t <name>.')));
+                return;
+            end
+            share_send({[key] = true}, args[4] or '');
+        end
+        print(chat.header(addon.name):append(chat.message(
+                                                 tostring(hxiclam.share_status))));
+        return;
+    end
+
+    -- Handle: /hxiclam theme [name] - Applies a theme preset, or lists the presets.
+    if (#args >= 2 and args[2]:any('theme')) then
+        if (#args >= 3) then
+            if (apply_theme(args[3])) then
+                print(chat.header(addon.name):append(chat.message(
+                                                         'Theme set to ' ..
+                                                             hxiclam.settings.theme_name ..
+                                                             '.')));
+            else
+                print(chat.header(addon.name):append(chat.error(
+                                                         'Unknown theme. Themes: ' ..
+                                                             table.concat(theme_names,
+                                                                          ', '))));
+            end
+        else
+            print(chat.header(addon.name):append(chat.message(
+                                                     'Current theme: ' ..
+                                                         tostring(hxiclam.settings.theme_name) ..
+                                                         '. Themes: ' ..
+                                                         table.concat(theme_names,
+                                                                      ', '))));
+        end
+        return;
+    end
+
+    -- Handle: /hxiclam items [on|off] - Shows/hides the per item report.
+    if (#args >= 2 and args[2]:any('items')) then
+        if (#args >= 3 and args[3]:any('on')) then
+            hxiclam.settings.items_enabled[1] = true;
+        elseif (#args >= 3 and args[3]:any('off')) then
+            hxiclam.settings.items_enabled[1] = false;
+        else
+            hxiclam.settings.items_enabled[1] =
+                not hxiclam.settings.items_enabled[1];
+        end
+        print(chat.header(addon.name):append(chat.message(
+                                                 hxiclam.settings.items_enabled[1] and
+                                                     'Item report shown.' or
+                                                     'Item report hidden.')));
         return;
     end
 
     -- Handle: /hxiclam show - Shows the hxiclam object.
     if (#args >= 2 and args[2]:any('show')) then
-        if (#args == 3 and args[3]:any('session')) then
-            hxiclam.settings.session_view = 2;
-        elseif (#args == 3 and args[3]:any('summary')) then
-            hxiclam.settings.session_view = 1;
-        else
-            -- reset last dig on show command to reset timeout counter
-            hxiclam.last_attempt = ashita.time.clock()['ms'];
-            hxiclam.settings.visible[1] = true;
-        end
+        -- reset last attempt on show command to reset the idle hide timer
+        hxiclam.last_attempt = ashita.time.clock()['ms'];
+        hxiclam.settings.visible[1] = true;
         return;
     end
 
     -- Handle: /hxiclam hide - Hides the hxiclam object.
     if (#args >= 2 and args[2]:any('hide')) then
-        if (#args == 3 and args[3]:any('session')) then
-            hxiclam.settings.session_view = 0;
-        else
-            hxiclam.settings.visible[1] = false;
-        end
+        hxiclam.settings.visible[1] = false;
         return;
     end
 
@@ -796,9 +2939,6 @@ ashita.events.register('text_in', 'text_in_cb', function(e)
         1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 157, 212, 214, 220, 222
     };
     if (ignored_modes:hasval(mode_id)) then return; end
-
-    local last_attempt_secs =
-        (ashita.time.clock()['ms'] - hxiclam.last_attempt) / 1000.0;
     local message = e.message;
     message = string.lower(message);
     message = string.strip_colors(message);
@@ -814,24 +2954,51 @@ ashita.events.register('text_in', 'text_in_cb', function(e)
     local incident =
         string.match(message, ".*somthing jumps into your bucket.*"); -- need an example text of this
 
-    -- Update last attempt timestamp if any clamming action occurs
-    -- show hxiclam once a clamming action occurs
-    if (bucket or item or bucket_turnin or overweight or incident) then
-        hxiclam.last_attempt = ashita.time.clock()['ms']
-        if (hxiclam.settings.first_attempt == 0) then
-            hxiclam.settings.first_attempt = ashita.time.clock()['ms'];
+    -- "Your clamming skill has increased by 0.1 raising it to 0.6."
+    -- Whole numbers arrive as "raising it to 1." so the sentence's period is stripped first.
+    local skill_now = string.match(message,
+                                   "your clamming skill has increased by [%d%.]+ raising it to ([%d%.]+)");
+    if (skill_now ~= nil) then
+        skill_now = skill_now:gsub('%.+$', '');
+        local value = tonumber(skill_now);
+        if (value ~= nil) then hxiclam.settings.clamming_skill = value; end
+
+        -- count it for skill-ups per hour (the session clock starts if it hasn't yet)
+        local gain = tonumber((string.match(message,
+                                            "your clamming skill has increased by ([%d]+%.?[%d]*)")));
+        hxiclam.settings.session_skillups =
+            (tonumber(hxiclam.settings.session_skillups) or 0) + 1;
+        hxiclam.settings.session_skill_gain =
+            (tonumber(hxiclam.settings.session_skill_gain) or 0) + (gain or 0);
+        if ((tonumber(hxiclam.settings.session_start) or 0) == 0) then
+            hxiclam.settings.session_start = os.time();
         end
-        if (hxiclam.settings.visible[1] == false) then
-            hxiclam.settings.visible[1] = true;
-        end
+        save_character_summary();
     end
 
-    -- Clear bucket and add to bucket count when a bucket is obtained.
+    -- Update last attempt timestamp if any clamming action occurs
+    if (bucket or item or bucket_turnin or overweight or incident) then
+        hxiclam.last_attempt = ashita.time.clock()['ms']
+        record_activity(item or (bucket and 'bucket obtained') or
+                            (bucket_turnin and 'bucket turned in') or
+                            'bucket lost');
+        -- (no longer auto-shows the window: if you hid it, it stays hidden)
+    end
+
+    -- Clear bucket and charge the bucket cost when a bucket is obtained.
     if (bucket) then
         clear_bucket();
-        hxiclam.settings.bucket_count = hxiclam.settings.bucket_count + 1;
+        set_bucket_active(true);
+        if (hxiclam.settings.clamming.bucket_subtract[1]) then
+            add_profit(-hxiclam.settings.clamming.bucket_cost[1]);
+        end
     elseif (item) then
         hxiclam.play_tone = true;
+        hxiclam.flash_pending = true;
+        -- a dig proves a bucket is in use (covers loading the addon mid-bucket)
+        if (hxiclam.settings.bucket_active ~= true) then
+            set_bucket_active(true);
+        end
         -- Update last dig time and reset dig_timer
         hxiclam.settings.last_dig = ashita.time.clock()['ms'];
 
@@ -839,6 +3006,16 @@ ashita.events.register('text_in', 'text_in_cb', function(e)
             hxiclam.settings.dig_timer = 10;
         else
             hxiclam.settings.dig_timer = 0;
+        end
+
+        -- Remember when the tracked items were last found
+        if (type(hxiclam.settings.last_found) ~= 'table') then
+            hxiclam.settings.last_found = {};
+        end
+        for _, name in ipairs(hxiclam.settings.rare_items) do
+            if (item == name) then
+                hxiclam.settings.last_found[name] = os.time();
+            end
         end
 
         -- Update bucket item list
@@ -858,29 +3035,48 @@ ashita.events.register('text_in', 'text_in_cb', function(e)
             hxiclam.settings.bucket_weight =
                 hxiclam.settings.bucket_weight + hxiclam.weights[item];
         end
+
+        -- Write the bucket contents to disk so a reload/relog/crash keeps them
+        save_bucket();
+        check_turnin_warning();
     elseif (bucket_upgrade) then
-        hxiclam.settings.bucket_capacity = bucket_upgrade;
+        hxiclam.settings.bucket_capacity = tonumber(bucket_upgrade);
+        save_bucket();
+        check_turnin_warning();
     elseif (bucket_turnin) then
-        if (hxiclam.settings.bucket ~= nil and hxiclam.settings.bucket ~= {}) then
+        if (hxiclam.settings.bucket ~= nil) then
+            local turnin_total = 0;
             for k, v in pairs(hxiclam.settings.bucket) do
-                hxiclam.settings.item_count = hxiclam.settings.item_count + v;
-                if (hxiclam.settings.rewards[k] == nil) then
-                    hxiclam.settings.rewards[k] = v;
-                elseif (hxiclam.settings.rewards[k] ~= nil) then
-                    hxiclam.settings.rewards[k] =
-                        hxiclam.settings.rewards[k] + v
-                end
+                -- Add the value of the turned in items
+                local price = tonumber(hxiclam.pricing[k]) or 0;
+                turnin_total = turnin_total + (price * v);
 
                 -- Log the items turned in
                 if (hxiclam.settings.enable_logging[1]) then
                     for i = 1, v do WriteLog('turnin', k); end
                 end
             end
+            add_profit(turnin_total);
             clear_bucket();
+            set_bucket_active(false);
         end
     end
 
-    if (overweight or incident) then clear_bucket(); end
+    if (overweight or incident) then
+        clear_bucket();
+        set_bucket_active(false);
+    end
+
+    -- no dig ready flash after the bucket was turned in, obtained or lost
+    if (bucket or bucket_turnin or overweight or incident) then
+        hxiclam.flash_pending = false;
+        hxiclam.turnin_warned = false;
+    end
+
+    -- keep this character's line in the characters file up to date
+    if (bucket or item or bucket_upgrade or bucket_turnin or overweight or incident) then
+        save_character_summary();
+    end
 end);
 
 --[[
@@ -895,221 +3091,370 @@ ashita.events.register('d3d_beginscene', 'beginscene_cb',
 * desc : Event called when the Direct3D device is presenting a scene.
 --]]
 ashita.events.register('d3d_present', 'present_cb', function()
-    local last_attempt_secs =
-        (ashita.time.clock()['ms'] - hxiclam.last_attempt) / 1000.0;
-    render_editor();
-
-    if (last_attempt_secs > hxiclam.settings.display_timeout[1]) then
-        hxiclam.settings.visible[1] = false;
+    -- Once per character: make sure the saved bucket is restored even if the character name
+    -- wasn't known yet when the addon loaded (e.g. autoloaded at the login screen).
+    local pname = AshitaCore:GetMemoryManager():GetParty():GetMemberName(0);
+    if (pname ~= nil and pname:len() > 0 and hxiclam.bucket_loaded_for ~= pname) then
+        hxiclam.bucket_loaded_for = pname;
+        logs.char_name = pname;
+        hxiclam.last_activity = read_last_activity();
+        load_bucket_state();
+        load_bucket_data();
+        hxiclam.turnin_warned = turnin_warning_due();
+        save_character_summary();
     end
 
+    render_editor();
+    render_flash();
+
+    local s = hxiclam.settings;
+
     -- Hide the hxiclam object if not visible..
-    if (not hxiclam.settings.visible[1]) then return; end
+    if (not s.visible[1]) then return; end
 
     -- Hide the hxiclam object if Ashita is currently hiding font objects..
     if (not AshitaCore:GetFontManager():GetVisible()) then return; end
 
-    imgui.SetNextWindowBgAlpha(hxiclam.settings.opacity[1]);
+    -- Optionally hide the window after a while without clamming (/hxiclam show brings it back).
+    local hide_minutes = s.auto_hide_minutes[1];
+    if (hide_minutes > 0 and
+        (ashita.time.clock()['ms'] - hxiclam.last_attempt) > hide_minutes * 60000) then
+        return;
+    end
+
+    local flags = bit.bor(ImGuiWindowFlags_NoDecoration,
+                          ImGuiWindowFlags_AlwaysAutoResize,
+                          ImGuiWindowFlags_NoFocusOnAppearing,
+                          ImGuiWindowFlags_NoNav);
+    if (s.lock_window[1]) then flags = bit.bor(flags, ImGuiWindowFlags_NoMove); end
+
+    local colors, vars = push_theme(false);
+    imgui.SetNextWindowBgAlpha(s.opacity[1]);
     imgui.SetNextWindowSize({-1, -1}, ImGuiCond_Always);
-    if (imgui.Begin('HXIClam##Display', hxiclam.settings.visible[1],
-                    bit.bor(ImGuiWindowFlags_NoDecoration,
-                            ImGuiWindowFlags_AlwaysAutoResize,
-                            ImGuiWindowFlags_NoFocusOnAppearing,
-                            ImGuiWindowFlags_NoNav))) then
-        local elapsed_time = ashita.time.clock()['s'] -
-                                 math.floor(
-                                     hxiclam.settings.first_attempt / 1000.0);
-        local timer_display = hxiclam.settings.dig_timer;
+    if (imgui.Begin('HXIClam##Display', s.visible[1], flags)) then
+        local timer_display = s.dig_timer;
 
-        if (hxiclam.settings.dig_timer_countdown) then
-            local dig_diff = (math.floor(hxiclam.settings.last_dig / 1000.0) +
-                                 10) - ashita.time.clock()['s'];
-            if (dig_diff < hxiclam.settings.dig_timer) then
-                hxiclam.settings.dig_timer = dig_diff;
-            end
+        if (s.dig_timer_countdown) then
+            local dig_diff = (math.floor(s.last_dig / 1000.0) + 10) -
+                                 ashita.time.clock()['s'];
+            if (dig_diff < s.dig_timer) then s.dig_timer = dig_diff; end
 
-            timer_display = hxiclam.settings.dig_timer;
+            timer_display = s.dig_timer;
             if (timer_display <= 0) then timer_display = "Dig Ready" end
         else
             local dig_diff = ashita.time.clock()['s'] -
-                                 math.floor(hxiclam.settings.last_dig / 1000.0);
-            if (dig_diff > hxiclam.settings.dig_timer) then
-                hxiclam.settings.dig_timer = dig_diff
-            end
+                                 math.floor(s.last_dig / 1000.0);
+            if (dig_diff > s.dig_timer) then s.dig_timer = dig_diff end
 
-            timer_display = hxiclam.settings.dig_timer;
+            timer_display = s.dig_timer;
             if (timer_display >= 10) then timer_display = "Dig Ready" end
         end
 
-        local total_worth = 0;
+        -- the ready sound plays even when the dig timer row is hidden
+        if (timer_display == 'Dig Ready') then play_sound(); end
+
         local bucket_total = 0;
-
-        local display_font_pushed = false;
-        if (hxiclam.settings.font_scale[1] ~= 1.0) then
-            display_font_pushed = push_scaled_font(
-                                      hxiclam.settings.font_scale[1]);
-        end
-        local header_font_pushed = push_scaled_font(
-                                       hxiclam.settings.font_scale[1] + 0.1)
-        imgui.Text('Bucket Stats:');
-        if (header_font_pushed) then imgui.PopFont(); end
-
-        local bucket_weight_font_pushed = false;
-        if (hxiclam.settings.bucket_weight_font_scale[1] ~= 1.0) then
-            bucket_weight_font_pushed = push_scaled_font(hxiclam.settings
-                                                             .bucket_weight_font_scale[1]);
-        end
-        imgui.Text('Bucket Weight: ');
-        imgui.SameLine();
-
-        if ((hxiclam.settings.bucket_capacity - hxiclam.settings.bucket_weight) <=
-            hxiclam.settings.bucket_weight_crit_threshold[1]) then
-            imgui.TextColored(hxiclam.settings.bucket_weight_crit_color,
-                              tostring(hxiclam.settings.bucket_weight) .. '/' ..
-                                  hxiclam.settings.bucket_capacity);
-        elseif ((hxiclam.settings.bucket_capacity -
-            hxiclam.settings.bucket_weight) <=
-            hxiclam.settings.bucket_weight_warn_threshold[1]) then
-            imgui.TextColored(hxiclam.settings.bucket_weight_warn_color,
-                              tostring(hxiclam.settings.bucket_weight) .. '/' ..
-                                  hxiclam.settings.bucket_capacity);
-        else
-            imgui.Text(tostring(hxiclam.settings.bucket_weight) .. '/' ..
-                           hxiclam.settings.bucket_capacity);
-        end
-
-        if (bucket_weight_font_pushed) then imgui.PopFont(); end
-
-        imgui.Text('Dig Timer: ');
-        imgui.SameLine();
-        if (timer_display == 'Dig Ready') then
-            imgui.TextColored(hxiclam.settings.dig_timer_ready_color,
-                              tostring(timer_display));
-            play_sound();
-        else
-            imgui.Text(tostring(timer_display));
-        end
-
-        for k, v in pairs(hxiclam.settings.bucket) do
+        for k, v in pairs(s.bucket) do
             if (hxiclam.pricing[k] ~= nil) then
                 bucket_total = bucket_total + hxiclam.pricing[k] * v;
             end
         end
 
-        if (hxiclam.settings.clamming.bucket_subtract[1]) then
-            bucket_total = bucket_total -
-                               hxiclam.settings.clamming.bucket_cost[1];
-            imgui.Text('Bucket Profit:');
-        else
-            imgui.Text('Bucket Revenue:');
+        local profit_label = 'Revenue';
+        if (s.clamming.bucket_subtract[1]) then
+            bucket_total = bucket_total - s.clamming.bucket_cost[1];
+            profit_label = 'Profit';
         end
-        imgui.SameLine();
 
-        if (hxiclam.settings.enable_bucket_total_color[1]) then
-            if (bucket_total <= 0) then
-                imgui.TextColored(hxiclam.settings.negative_value_bucket_color,
-                                  format_int(bucket_total) .. 'g');
-            elseif (bucket_total >=
-                hxiclam.settings.mid_value_bucket_threshold[1] and bucket_total <
-                hxiclam.settings.high_value_bucket_threshold[1]) then
-                imgui.TextColored(hxiclam.settings.mid_value_bucket_color,
-                                  format_int(bucket_total) .. 'g');
-            elseif (bucket_total >=
-                hxiclam.settings.high_value_bucket_threshold[1]) then
-                imgui.TextColored(hxiclam.settings.high_value_bucket_color,
-                                  format_int(bucket_total) .. 'g');
+        local display_font_pushed = false;
+        if (s.font_scale[1] ~= 1.0) then
+            display_font_pushed = push_scaled_font(s.font_scale[1]);
+        end
+
+        -- Header + checkmark (green while a bucket is in use from getting the kit until
+        -- turn-in / loss, red when not). A saved bucket with items also counts as in use.
+        if (s.show_header[1]) then
+            local header_font_pushed = push_scaled_font(s.font_scale[1] + 0.1)
+            imgui.Text('Bucket Stats:');
+            if (header_font_pushed) then imgui.PopFont(); end
+        end
+
+        if (s.show_checkmark[1]) then
+            local bucket_in_use = s.bucket_active or next(s.bucket) ~= nil;
+            if (s.show_header[1]) then imgui.SameLine(); end
+            -- Colored checkmark with the box made invisible (transparent background/border).
+            local clear = {0.0, 0.0, 0.0, 0.0};
+            local pushed = 0;
+            local function push(col, color)
+                if (col ~= nil) then
+                    imgui.PushStyleColor(col, color);
+                    pushed = pushed + 1;
+                end
+            end
+            push(ImGuiCol_CheckMark, bucket_in_use and s.check_on_color or
+                     s.check_off_color);
+            push(ImGuiCol_FrameBg, clear);
+            push(ImGuiCol_FrameBgHovered, clear);
+            push(ImGuiCol_FrameBgActive, clear);
+            push(ImGuiCol_Border, clear);
+            -- Nudge the checkmark up so it lines up with the "Bucket Stats:" text.
+            -- Raise/lower this number (in pixels) to adjust.
+            local CHECK_NUDGE_UP = 3.0;
+            imgui.SetCursorPosY(imgui.GetCursorPosY() - CHECK_NUDGE_UP);
+            -- A fresh {true} each frame keeps it checked; clicking it does nothing.
+            imgui.Checkbox('##bucket_in_use', {true});
+            if (pushed > 0) then imgui.PopStyleColor(pushed); end
+        end
+
+        if (s.show_bucket_weight[1]) then
+            local bucket_weight_font_pushed = false;
+            if (s.bucket_weight_font_scale[1] ~= 1.0) then
+                bucket_weight_font_pushed = push_scaled_font(
+                                                s.bucket_weight_font_scale[1]);
+            end
+            imgui.Text('Bucket Weight: ');
+            imgui.SameLine();
+
+            local weight_text = tostring(s.bucket_weight) .. '/' ..
+                                    s.bucket_capacity;
+            if ((s.bucket_capacity - s.bucket_weight) <=
+                s.bucket_weight_crit_threshold[1]) then
+                imgui.TextColored(s.bucket_weight_crit_color, weight_text);
+            elseif ((s.bucket_capacity - s.bucket_weight) <=
+                s.bucket_weight_warn_threshold[1]) then
+                imgui.TextColored(s.bucket_weight_warn_color, weight_text);
+            else
+                imgui.Text(weight_text);
+            end
+
+            if (bucket_weight_font_pushed) then imgui.PopFont(); end
+        end
+
+        -- Warning for big buckets that break easily (shown even if the weight row is hidden)
+        if (s.bucket_break_warn[1] and
+            (tonumber(s.bucket_capacity) or 0) >= s.bucket_break_capacity[1] and
+            (s.bucket_active or next(s.bucket) ~= nil)) then
+            imgui.TextColored(s.bucket_break_color,
+                              ('WARNING: %s pz bucket breaks easily!'):format(
+                                  tostring(s.bucket_capacity)));
+        end
+
+        -- Turn in warning once the bucket weight reaches the picked color limit
+        if (turnin_warning_due()) then
+            imgui.TextColored(s.turnin_warn_color, 'Consider turning in bucket!');
+        end
+
+        if (s.show_dig_timer[1]) then
+            imgui.Text('Dig Timer: ');
+            imgui.SameLine();
+            if (timer_display == 'Dig Ready') then
+                imgui.TextColored(s.dig_timer_ready_color,
+                                  tostring(timer_display));
+            else
+                imgui.Text(tostring(timer_display));
+            end
+        end
+
+        if (s.show_bucket_profit[1]) then
+            imgui.Text('Bucket ' .. profit_label .. ':');
+            imgui.SameLine();
+
+            if (s.enable_bucket_total_color[1]) then
+                if (bucket_total <= 0) then
+                    imgui.TextColored(s.negative_value_bucket_color,
+                                      format_int(bucket_total) .. 'g');
+                elseif (bucket_total >= s.mid_value_bucket_threshold[1] and
+                    bucket_total < s.high_value_bucket_threshold[1]) then
+                    imgui.TextColored(s.mid_value_bucket_color,
+                                      format_int(bucket_total) .. 'g');
+                elseif (bucket_total >= s.high_value_bucket_threshold[1]) then
+                    imgui.TextColored(s.high_value_bucket_color,
+                                      format_int(bucket_total) .. 'g');
+                else
+                    imgui.Text(tostring(format_int(bucket_total) .. 'g'));
+                end
             else
                 imgui.Text(tostring(format_int(bucket_total) .. 'g'));
             end
-        else
-            imgui.Text(tostring(format_int(bucket_total) .. 'g'));
         end
 
-        imgui.Separator();
+        -- Session profit resets with /hxiclam reset, lifetime profit does not.
+        if (s.show_session_profit[1]) then
+            imgui.Text('Session ' .. profit_label .. ': ' ..
+                           format_int(s.session_profit) .. 'g');
+        end
 
-        for k, v in pairs(hxiclam.settings.bucket) do
-            local itemTotal = 0;
-            local text = '';
-            local itemPrice = 0;
-            if (hxiclam.pricing[k] ~= nil) then
-                itemPrice = tonumber(hxiclam.pricing[k]);
-                itemTotal = itemPrice * v;
+        -- Gil per hour for this session (shows -- for the first minute).
+        if (s.show_gph[1]) then
+            local gph = session_gil_per_hour();
+            if (gph == nil) then
+                imgui.Text('Gil/Hour: --');
+            else
+                imgui.Text('Gil/Hour: ' .. format_int(gph) .. 'g');
             end
-            text = k .. ': ' .. 'x' .. format_int(v) .. ' (' ..
-                       format_int(itemTotal) .. 'g)';
+        end
 
-            if hxiclam.settings.enable_item_color[1] then
-                if (itemPrice == 0) then
-                    imgui.TextColored(hxiclam.settings.zero_value_item_color,
-                                      text);
-                elseif (itemPrice >= hxiclam.settings.mid_tier_gil_threshold[1] and
-                    itemPrice < hxiclam.settings.high_tier_gil_threshold[1]) then
-                    imgui.TextColored(hxiclam.settings.mid_tier_item_color, text);
-                elseif (itemPrice >= hxiclam.settings.high_tier_gil_threshold[1]) then
-                    imgui.TextColored(hxiclam.settings.high_tier_item_color,
-                                      text);
+        -- Reset session button (optionally asks for a second click)
+        if (s.show_reset_button[1]) then
+            local now = ashita.time.clock()['ms'];
+            local confirming = s.reset_confirm[1] and
+                                   now < hxiclam.reset_confirm_until;
+            if (imgui.Button(confirming and
+                                 'Click Again To Confirm##reset_session' or
+                                 'Reset Session##reset_session')) then
+                if (s.reset_confirm[1] and not confirming) then
+                    hxiclam.reset_confirm_until = now + 3000;
+                else
+                    hxiclam.reset_confirm_until = 0;
+                    clear_session();
+                    print(chat.header(addon.name):append(chat.message(
+                                                             'Reset hxiclam session profit.')));
+                end
+            end
+        end
+
+        -- Share button: opens a menu to pick where to send your stats
+        if (s.show_share_button[1]) then
+            if (s.show_reset_button[1]) then imgui.SameLine(); end
+            if (imgui.Button('Share##share_open')) then
+                imgui.OpenPopup('##hxiclam_share');
+            end
+            if (imgui.BeginPopup('##hxiclam_share')) then
+                imgui.TextDisabled('Share to:');
+                for _, c in ipairs(share_channels) do
+                    if (c[3] ~= 'tell') then
+                        if (imgui.Selectable(c[1] .. '##share_pick_' .. c[3])) then
+                            share_send({[c[3]] = true});
+                        end
+                    end
+                end
+                imgui.Separator();
+                if (hxiclam.share_popup_tell[1] == '') then
+                    hxiclam.share_popup_tell[1] = s.share_tell_target[1] or '';
+                end
+                imgui.PushItemWidth(110);
+                imgui.InputText('##share_popup_tell', hxiclam.share_popup_tell, 32);
+                imgui.PopItemWidth();
+                imgui.SameLine();
+                if (imgui.Button('Tell##share_popup_send')) then
+                    share_send({tell = true}, hxiclam.share_popup_tell[1]);
+                end
+                imgui.Separator();
+                if (imgui.Selectable('Ticked Channels (Share tab)##share_pick_ticked')) then
+                    share_ticked();
+                end
+                if (hxiclam.share_status ~= nil) then
+                    imgui.TextDisabled(hxiclam.share_status);
+                end
+                imgui.EndPopup();
+            end
+        end
+
+        -- Per item report of what is in the bucket
+        render_item_report();
+
+        -- Opens a collapsible section header, or prints a plain title. Returns true when the
+        -- section's rows should be drawn. Collapsible sections start open.
+        local function section_header(title, id, collapsible)
+            imgui.Separator();
+            if (collapsible) then
+                if (type(imgui.SetNextItemOpen) == 'function' and ImGuiCond_Once ~= nil) then
+                    imgui.SetNextItemOpen(true, ImGuiCond_Once);
+                end
+                return imgui.CollapsingHeader(title .. '##' .. id);
+            end
+            imgui.Text(title .. ':');
+            return true;
+        end
+
+        -- Finished sessions, newest first.
+        local history = s.session_history;
+        if (s.show_prev_sessions[1] and type(history) == 'table' and #history > 0 and
+            section_header('Previous Sessions', 'prev_sessions',
+                           s.prev_sessions_collapsible[1])) then
+            local max_shown = math.max(1, s.prev_sessions_shown[1]);
+            for i, entry in ipairs(history) do
+                if (i > max_shown) then break; end
+                local amount = tonumber(entry.profit) or 0;
+                local stamp = '';
+                if (tonumber(entry.ended) ~= nil) then
+                    stamp = '  (' .. os.date('%m/%d %H:%M', entry.ended) .. ')';
+                end
+                -- Sessions saved before gil/hour existed have no gph, so it's just left off.
+                local rate = '';
+                if (tonumber(entry.gph) ~= nil) then
+                    rate = '  ' .. format_int(tonumber(entry.gph)) .. 'g/hr';
+                end
+                local text = ('%d. %sg%s%s'):format(i, format_int(amount), rate,
+                                                    stamp);
+                if (s.enable_bucket_total_color[1] and amount <= 0) then
+                    imgui.TextColored(s.negative_value_bucket_color, text);
                 else
                     imgui.Text(text);
                 end
-            else
-                imgui.Text(text);
             end
         end
 
-        if (hxiclam.settings.session_view > 0) then
-            imgui.Separator();
-            header_font_pushed = push_scaled_font(
-                                     hxiclam.settings.font_scale[1] + 0.1)
-            imgui.Text('Session Stats:');
-            if (header_font_pushed) then imgui.PopFont(); end
-            imgui.Text('Buckets Cost: ' ..
-                           format_int(hxiclam.settings.bucket_count *
-                                          hxiclam.settings.clamming.bucket_cost[1]));
-            imgui.Text('Items Dug: ' .. tostring(hxiclam.settings.item_count));
-            imgui.Separator();
+        -- Last found items, in their own section under Previous Sessions.
+        if (s.show_rare_items[1] and #s.rare_items > 0 and
+            section_header('Last Found', 'rare_items', s.rare_collapsible[1])) then
+            for _, name in ipairs(s.rare_items) do
+                local epoch = type(s.last_found) == 'table' and
+                                  s.last_found[name] or 0;
+                imgui.Text(title_case(name) .. ': ' .. last_found_text(epoch));
+            end
+        end
 
-            for k, v in pairs(hxiclam.settings.rewards) do
-                local itemTotal = 0;
-                if (hxiclam.pricing[k] ~= nil) then
-                    total_worth = total_worth + hxiclam.pricing[k] * v;
-                    itemTotal = v * hxiclam.pricing[k];
-                end
-
-                if (hxiclam.settings.session_view > 1) then
-                    imgui.Text(k .. ': ' .. 'x' .. format_int(v) .. ' (' ..
-                                   format_int(itemTotal) .. 'g)');
+        -- Other characters (from the characters file)
+        if (s.show_characters[1]) then
+            local list = get_characters();
+            if (#list > 1 and section_header('Characters', 'characters', true)) then
+                for _, c in ipairs(list) do
+                    local bucket_text = c.active and
+                                            ('  %s/%spz'):format(tostring(c.weight),
+                                                                 tostring(c.capacity)) or '';
+                    imgui.Text(('%s%s: %.1f skill%s  %sg'):format(c.name,
+                                                               c.name == logs.char_name and ' *' or '',
+                                                               c.skill, bucket_text,
+                                                               format_int(c.lifetime)));
                 end
             end
-            if (hxiclam.settings.session_view > 1) then
-                imgui.Separator();
-            end
+        end
 
-            if (hxiclam.settings.clamming.bucket_subtract[1]) then
-                total_worth = total_worth -
-                                  (hxiclam.settings.bucket_count *
-                                      hxiclam.settings.clamming.bucket_cost[1]);
-                -- only update gil_per_hour every 3 seconds
-                if ((ashita.time.clock()['s'] % 3) == 0) then
-                    hxiclam.gil_per_hour =
-                        math.floor((total_worth / elapsed_time) * 3600);
-                end
-                imgui.Text('Total Profit: ' .. format_int(total_worth) .. 'g' ..
-                               ' (' .. format_int(hxiclam.gil_per_hour) ..
-                               ' gph)');
+        -- Skill and lifetime profit sit at the very bottom.
+        if (s.show_skill[1] or s.show_skillups_per_hour[1] or s.show_lifetime[1]) then
+            imgui.Separator();
+        end
+
+        if (s.show_skill[1]) then
+            local skill_text = ('Clamming Skill: %.1f'):format(
+                                   tonumber(s.clamming_skill) or 0);
+            if (s.show_skill_rank[1]) then
+                skill_text = skill_text .. (' (%s)'):format(
+                                 skill_rank(s.clamming_skill));
+            end
+            imgui.Text(skill_text);
+        end
+
+        -- Average skill-ups per hour this session (same clock as gil/hour)
+        if (s.show_skillups_per_hour[1]) then
+            local per_hour, gain_per_hour = session_skillups_per_hour();
+            if (per_hour == nil) then
+                imgui.Text('Skill-Ups/Hour: --');
             else
-                -- only update gil_per_hour every 3 seconds
-                if ((ashita.time.clock()['s'] % 3) == 0) then
-                    hxiclam.gil_per_hour =
-                        math.floor((total_worth / elapsed_time) * 3600);
-                end
-                imgui.Text(
-                    'Total Revenue: ' .. format_int(total_worth) .. 'g' .. ' (' ..
-                        format_int(hxiclam.gil_per_hour) .. ' gph)');
+                imgui.Text(('Skill-Ups/Hour: %.1f (+%.1f skill/hr, %d this session)'):format(
+                               per_hour, gain_per_hour,
+                               tonumber(s.session_skillups) or 0));
             end
+        end
+
+        if (s.show_lifetime[1]) then
+            imgui.Text('Lifetime ' .. profit_label .. ': ' ..
+                           format_int(s.lifetime_profit) .. 'g');
         end
 
         if (display_font_pushed) then imgui.PopFont(); end
     end
     imgui.End();
-
+    pop_theme(colors, vars);
 end);

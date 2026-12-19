@@ -22,6 +22,12 @@ This is an Ashita v4 addon that acts as a tracker for clamming in FFXI; specific
 
 /hxiclam hide session - Hides the session stats in the hxiclam window
 
+/hxiclam share - Shares your stats to the channels ticked in the Share tab
+
+/hxiclam share <s|p|l|l2|sh|yell> - Shares your stats to that channel
+
+/hxiclam share t <name> - Shares your stats in a tell
+
 /hxiclam update - Updates the pricing and weight for items based on the item pricing and item weights in the editor
 
 /hxiclam update pricing - Updates the pricing for items based on the item pricing in the editor
@@ -33,6 +39,15 @@ This is an Ashita v4 addon that acts as a tracker for clamming in FFXI; specific
 /hxiclam clear bucket - Clears the clamming bucket data
 
 /hxiclam clear session - Clears the clamming session data
+
+## Share
+The Share button in the window opens a menu to send your stats to Say, Party, Linkshell, Linkshell2, Shout, Yell or a Tell. The Share tab in the configuration window picks the channels used by **/hxiclam share**, which stats are included (bucket weight, bucket profit, bucket items, session profit, gil/hour, last session, clamming skill, skill-ups/hour, lifetime profit, last found items), the message prefix, and shows a preview. Long shares are split into several messages sent 2 seconds apart.
+
+## Multiple characters
+Settings, the bucket and logs are saved per character. Each character also writes a summary to logs/activity/characters.txt, shown in the Characters tab (and optionally in the window) so you can see every character's skill, bucket and lifetime profit from any of them.
+
+## Sounds
+Pick the dig ready sound and its volume (0-100%) in the General tab. Any .wav file added to the tones folder shows up after pressing Refresh Sounds. Lower volumes are played from a scaled copy saved in the cache folder.
 
 ## Pricing
 Pricing for items is listed in the configuration window under the Item Price tab. Make sure the format is as follows:

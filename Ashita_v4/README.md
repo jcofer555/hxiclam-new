@@ -49,6 +49,9 @@ Settings, the bucket and logs are saved per character. Each character also write
 ## Sounds
 Pick the dig ready sound and its volume (0-100%) in the General tab. Any .wav file added to the tones folder shows up after pressing Refresh Sounds. Lower volumes are played from a scaled copy saved in the cache folder.
 
+## NPC sell prices
+When you sell an item to an NPC vendor, the price the NPC paid for one is saved and that item's price in the Item Price list is updated automatically (General tab > NPC Sell Prices to turn it off or limit it). A chat line tells you when a price changes.
+
 ## Pricing
 Pricing for items is listed in the configuration window under the Item Price tab. Make sure the format is as follows:
 

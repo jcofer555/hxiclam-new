@@ -100,6 +100,17 @@ local default_settings = T {
     show_lifetime = T {true},
     show_skillups_per_hour = T {true}, -- skill-ups per hour line under the clamming skill
     show_share_button = T {true}, -- "Share" button in the window
+    show_settings_button = T {true}, -- "Settings" button in the window (opens /hxiclam)
+
+    -- NPC sell prices: when you sell (or price check) an item at an NPC vendor, the price the NPC
+    -- pays is read from the game and the item's price in the Item Price list is updated.
+    npc_price_track = T {true},
+    npc_price_only_listed = T {true}, -- only update items already in the Item Price list
+    npc_price_chat = T {true}, -- print a line in chat when a price is updated
+    npc_prices = {}, -- last seen NPC price per item: name -> {price = <gil each>, seen = <epoch>}
+
+    -- Message when the tracked weight goes over the bucket capacity (the bucket broke)
+    broken_warn_text = T {'Bucket broken! Go back for a new bucket.'},
     show_characters = T {false}, -- collapsible list of your other characters in the window
 
     -- Collapsible sections (click the header to open/close, like Bucket Items)
@@ -236,6 +247,8 @@ local hxiclam = T {
     last_activity = 0,
 
     turnin_warned = false, -- the "consider turning in" chat/sound already fired for this bucket
+    broken_warned = false, -- the "bucket broken" chat/sound already fired for this bucket
+    npc_sell = nil, -- {item_id, index, count} of the last NPC sell price query (packet 0x084)
     share_status = nil, -- last share result, shown in the Share tab/popup
     share_next = 0, -- os.clock() time when the next share is allowed
     share_popup_tell = T {''}, -- tell name typed in the window's share popup
@@ -681,6 +694,89 @@ local function update_weights()
     end
 end
 
+----------------------------------------------------------------------------------------------------
+-- NPC sell prices
+-- When an item is sold to an NPC vendor the client sends packet 0x084 (item, inventory index, count)
+-- and the server answers with 0x03D (price, inventory index, type, count). Type 1 is the finished
+-- sale, whose price is the total gil paid for the stack, so price / count is what the NPC pays
+-- for one. That is saved in npc_prices and written into the Item Price list.
+----------------------------------------------------------------------------------------------------
+local function pk_u8(d, o) return d:byte(o + 1) or 0; end
+local function pk_u16(d, o) return pk_u8(d, o) + pk_u8(d, o + 1) * 256; end
+local function pk_u32(d, o) return pk_u16(d, o) + pk_u16(d, o + 2) * 65536; end
+
+-- The name the price list uses for an item id (log name like "handful of fish scales", or the
+-- item name). Returns name, is_listed.
+local function npc_item_name(item_id)
+    local res = nil;
+    pcall(function()
+        res = AshitaCore:GetResourceManager():GetItemById(item_id);
+    end);
+    if (res == nil) then return nil, false; end
+
+    local names = {};
+    local function add(n)
+        if (type(n) == 'string' and n ~= '') then
+            n = trim(n:lower()):gsub('^an? ', '');
+            table.insert(names, n);
+        end
+    end
+    pcall(function() add(res.LogNameSingular[1]); end);
+    pcall(function() add(res.Name[1]); end);
+
+    for _, n in ipairs(names) do
+        if (hxiclam.pricing[n] ~= nil) then return n, true; end
+    end
+    return names[1], false;
+end
+
+-- Writes "name:price" into the Item Price list (replacing the old line) and refreshes pricing.
+local function set_item_price(name, price)
+    local list = hxiclam.settings.item_index;
+    local found = false;
+    for i, line in ipairs(list) do
+        local parts = split(line, ':');
+        if (parts[1] ~= nil and trim(parts[1]) == name) then
+            list[i] = ('%s:%d'):format(name, price);
+            found = true;
+        end
+    end
+    if (not found) then table.insert(list, ('%s:%d'):format(name, price)); end
+    table.sort(list);
+    update_pricing();
+end
+
+local function npc_price_seen(item_id, total, count)
+    local s = hxiclam.settings;
+    if (not s.npc_price_track[1]) then return; end
+    if (item_id == nil or item_id == 0 or item_id == 0xFFFF) then return; end
+    count = math.max(1, tonumber(count) or 1);
+    if (total <= 0) then return; end
+
+    local name, listed = npc_item_name(item_id);
+    if (name == nil) then return; end
+    if (s.npc_price_only_listed[1] and not listed) then return; end
+
+    local each = math.floor(total / count + 0.5);
+    if (type(s.npc_prices) ~= 'table') then s.npc_prices = {}; end
+    s.npc_prices[name] = {price = each, seen = os.time()};
+
+    local old = tonumber(hxiclam.pricing[name]);
+    if (old ~= each) then
+        set_item_price(name, each);
+        settings.save();
+        if (s.npc_price_chat[1]) then
+            print(chat.header(addon.name):append(chat.message(
+                                                     ('NPC pays %sg each for %s (was %s). Item price updated.'):format(
+                                                         format_int(each),
+                                                         title_case(name),
+                                                         old ~= nil and
+                                                             (format_int(old) .. 'g') or
+                                                             'not listed'))));
+        end
+    end
+end
+
 local function update_tones()
     hxiclam.settings.available_tones = T {};
     local tone_path = ("%stones/"):format(addon.path);
@@ -989,7 +1085,7 @@ end
 -- Settings, the bucket and the activity files are already kept per character. On top of that each
 -- character writes a one line summary into logs/activity/characters.txt so every character can see
 -- the others (Characters tab / Characters section of the window):
---   <name>|<updated epoch>|<skill>|<lifetime>|<session>|<weight>|<capacity>|<bucket value>|<active 0/1>|<last activity>|<skill-ups this session>
+--   <name>|<updated epoch>|<skill>|<lifetime>|<session>|<weight>|<capacity>|<bucket value>|<active 0/1>|<last activity>|<skill gained this session>
 ----------------------------------------------------------------------------------------------------
 local function characters_path() return activity_dir() .. 'characters.txt'; end
 
@@ -1040,7 +1136,7 @@ local function save_character_summary()
         end
         file:close();
     end
-    table.insert(lines, ('%s|%d|%s|%d|%d|%s|%s|%d|%d|%d|%d'):format(me,
+    table.insert(lines, ('%s|%d|%s|%d|%d|%s|%s|%d|%d|%d|%.1f'):format(me,
                          os.time(), tostring(tonumber(s.clamming_skill) or 0),
                          tonumber(s.lifetime_profit) or 0,
                          tonumber(s.session_profit) or 0,
@@ -1048,7 +1144,7 @@ local function save_character_summary()
                          tostring(tonumber(s.bucket_capacity) or 50), value,
                          (s.bucket_active or next(s.bucket) ~= nil) and 1 or 0,
                          tonumber(hxiclam.last_activity) or 0,
-                         tonumber(s.session_skillups) or 0));
+                         tonumber(s.session_skill_gain) or 0));
 
     local dir = activity_dir();
     if (not ashita.fs.exists(dir)) then ashita.fs.create_dir(dir); end
@@ -1289,9 +1385,34 @@ local function turnin_warning_due()
     return left <= s.bucket_weight_crit_threshold[1];
 end
 
+-- True when the tracked weight is over the bucket capacity (e.g. 62/50): the bucket broke.
+local function bucket_over_capacity()
+    local s = hxiclam.settings;
+    if (not s.turnin_warn[1]) then return false; end
+    return (tonumber(s.bucket_weight) or 0) > (tonumber(s.bucket_capacity) or 50);
+end
+
 -- Called after each dig: prints / plays the warning once per bucket when the limit is reached.
+-- Going over capacity replaces the "consider turning in" message with the bucket broken one.
 local function check_turnin_warning()
     local s = hxiclam.settings;
+    if (bucket_over_capacity()) then
+        if (hxiclam.broken_warned) then return; end
+        hxiclam.broken_warned = true;
+        hxiclam.turnin_warned = true;
+        if (s.turnin_warn_chat[1]) then
+            print(chat.header(addon.name):append(chat.error(
+                                                     ('Bucket at %s/%s pz. %s'):format(
+                                                         tostring(s.bucket_weight),
+                                                         tostring(s.bucket_capacity),
+                                                         s.broken_warn_text[1]))));
+        end
+        if (s.turnin_warn_sound[1]) then
+            play_tone_file(s.turnin_warn_tone, s.turnin_warn_volume[1]);
+        end
+        return;
+    end
+    hxiclam.broken_warned = false;
     if (not turnin_warning_due()) then
         hxiclam.turnin_warned = false;
         return;
@@ -1389,9 +1510,10 @@ local function share_parts()
                          skill_rank(s.clamming_skill)));
     end
     if (s.share_skillups[1]) then
-        local per_hour = session_skillups_per_hour();
-        if (per_hour ~= nil) then
-            table.insert(parts, ('%.1f skill-ups/hr'):format(per_hour));
+        local _, gain_per_hour = session_skillups_per_hour();
+        if (gain_per_hour ~= nil) then
+            table.insert(parts, ('+%.1f skill/hr (+%.1f this session)'):format(
+                             gain_per_hour, tonumber(s.session_skill_gain) or 0));
         end
     end
     if (s.share_lifetime[1]) then
@@ -1776,6 +1898,18 @@ local function render_general_config()
         play_tone_file(s.turnin_warn_tone, s.turnin_warn_volume[1]);
     end
     imgui.SliderInt('Warning Volume', s.turnin_warn_volume, 0, 100, '%d%%');
+    imgui.InputText('Bucket Broken Message##broken_text', s.broken_warn_text, 96);
+    imgui.ShowHelp(
+        'Shown instead of "Consider turning in bucket!" when the weight goes over the capacity (e.g. 62/50), because the bucket broke. Also printed in chat when Also Print In Chat is on.');
+
+    section('NPC Sell Prices');
+    imgui.Checkbox('Track NPC Sell Prices', s.npc_price_track);
+    imgui.ShowHelp(
+        'When you sell an item to an NPC vendor (or click it to see the price), the price the NPC pays for one is saved and the item\'s price in the Item Price tab is updated.');
+    imgui.Checkbox('Only Items In The Price List', s.npc_price_only_listed);
+    imgui.ShowHelp('Only updates items already in the Item Price list (the clamming items). Off = adds any item you sell.');
+    imgui.Checkbox('Tell Me In Chat', s.npc_price_chat);
+    imgui.ShowHelp('Prints a line in chat when an item price is updated from an NPC.');
 
     section('Bucket Total Colors');
     imgui.Checkbox('Enable Bucket Total Colors', s.enable_bucket_total_color);
@@ -1804,7 +1938,8 @@ local display_toggles = {
     {'show_prev_sessions', 'Previous Sessions', 'The list of finished sessions.'},
     {'show_skill', 'Clamming Skill', 'Your clamming skill (read from the skill-up chat message).'},
     {'show_skill_rank', 'Skill Rank Name', 'Shows the rank name (Amateur, Recruit...) after the skill.'},
-    {'show_skillups_per_hour', 'Skill-Ups Per Hour', 'Average skill-ups per hour this session, under the clamming skill.'},
+    {'show_skillups_per_hour', 'Skill-Ups Per Hour', 'Average skill gained per hour (0.1 steps) and skill gained this session, under the clamming skill.'},
+    {'show_settings_button', 'Settings Button', 'A Settings button in the window that opens this settings window (same as /hxiclam).'},
     {'show_rare_items', 'Last Found Items', 'The last found date/time rows for the tracked items.'},
     {'show_lifetime', 'Lifetime Profit', 'Lifetime profit (never resets unless you reset it).'},
     {'show_share_button', 'Share Button', 'A Share button in the window to send your stats to a chat channel.'},
@@ -2628,6 +2763,7 @@ settings.register('settings', 'settings_update', function(s)
     load_bucket_state();
     load_bucket_data();
     hxiclam.turnin_warned = turnin_warning_due(); -- don't re-announce a bucket that was already full
+    hxiclam.broken_warned = bucket_over_capacity();
     hxiclam.bucket_loaded_for = logs.char_name;
     save_character_summary();
 end);
@@ -2658,6 +2794,7 @@ ashita.events.register('load', 'load_cb', function()
     load_bucket_state();
     load_bucket_data();
     hxiclam.turnin_warned = turnin_warning_due(); -- don't re-announce a bucket that was already full
+    hxiclam.broken_warned = bucket_over_capacity();
     hxiclam.bucket_loaded_for = logs.char_name;
     save_character_summary();
 end);
@@ -3071,12 +3208,51 @@ ashita.events.register('text_in', 'text_in_cb', function(e)
     if (bucket or bucket_turnin or overweight or incident) then
         hxiclam.flash_pending = false;
         hxiclam.turnin_warned = false;
+        hxiclam.broken_warned = false;
     end
 
     -- keep this character's line in the characters file up to date
     if (bucket or item or bucket_upgrade or bucket_turnin or overweight or incident) then
         save_character_summary();
     end
+end);
+
+-- NPC sell price query / sale (outgoing 0x084): remember which item and how many.
+ashita.events.register('packet_out', 'packet_out_cb', function(e)
+    if (e.id ~= 0x084) then return; end
+    local d = e.data;
+    if (type(d) ~= 'string' or #d < 0x0B) then return; end
+    hxiclam.npc_sell = {
+        count = pk_u32(d, 0x04),
+        item_id = pk_u16(d, 0x08),
+        index = pk_u8(d, 0x0A)
+    };
+end);
+
+-- NPC price / sale response (incoming 0x03D). Type 1 = the sale went through.
+ashita.events.register('packet_in', 'packet_in_cb', function(e)
+    if (e.id ~= 0x03D) then return; end
+    local d = e.data;
+    if (type(d) ~= 'string' or #d < 0x10) then return; end
+    if (pk_u8(d, 0x09) ~= 1) then return; end
+
+    local price = pk_u32(d, 0x04);
+    local index = pk_u8(d, 0x08);
+    local count = pk_u32(d, 0x0C);
+    local q = hxiclam.npc_sell;
+
+    local item_id = nil;
+    if (q ~= nil and q.index == index) then
+        item_id = q.item_id;
+        if (count == 0) then count = q.count; end
+    else
+        pcall(function()
+            local it = AshitaCore:GetMemoryManager():GetInventory()
+                           :GetContainerItem(0, index);
+            if (it ~= nil) then item_id = it.Id; end
+        end);
+    end
+    npc_price_seen(item_id, price, count);
 end);
 
 --[[
@@ -3101,6 +3277,7 @@ ashita.events.register('d3d_present', 'present_cb', function()
         load_bucket_state();
         load_bucket_data();
         hxiclam.turnin_warned = turnin_warning_due();
+        hxiclam.broken_warned = bucket_over_capacity();
         save_character_summary();
     end
 
@@ -3239,8 +3416,11 @@ ashita.events.register('d3d_present', 'present_cb', function()
                                   tostring(s.bucket_capacity)));
         end
 
-        -- Turn in warning once the bucket weight reaches the picked color limit
-        if (turnin_warning_due()) then
+        -- Over capacity = the bucket broke; otherwise the turn in warning once the bucket
+        -- weight reaches the picked color limit
+        if (bucket_over_capacity()) then
+            imgui.TextColored(s.bucket_weight_crit_color, s.broken_warn_text[1]);
+        elseif (turnin_warning_due()) then
             imgui.TextColored(s.turnin_warn_color, 'Consider turning in bucket!');
         end
 
@@ -3313,9 +3493,19 @@ ashita.events.register('d3d_present', 'present_cb', function()
             end
         end
 
+        -- Settings button: opens the settings window (same as typing /hxiclam)
+        if (s.show_settings_button[1]) then
+            if (s.show_reset_button[1]) then imgui.SameLine(); end
+            if (imgui.Button('Settings##settings_open')) then
+                hxiclam.editor.is_open[1] = not hxiclam.editor.is_open[1];
+            end
+        end
+
         -- Share button: opens a menu to pick where to send your stats
         if (s.show_share_button[1]) then
-            if (s.show_reset_button[1]) then imgui.SameLine(); end
+            if (s.show_reset_button[1] or s.show_settings_button[1]) then
+                imgui.SameLine();
+            end
             if (imgui.Button('Share##share_open')) then
                 imgui.OpenPopup('##hxiclam_share');
             end
@@ -3438,13 +3628,15 @@ ashita.events.register('d3d_present', 'present_cb', function()
 
         -- Average skill-ups per hour this session (same clock as gil/hour)
         if (s.show_skillups_per_hour[1]) then
-            local per_hour, gain_per_hour = session_skillups_per_hour();
-            if (per_hour == nil) then
-                imgui.Text('Skill-Ups/Hour: --');
+            -- shown as skill gained (0.1, 0.2, 0.3...) rather than a count of skill-ups
+            local session_gain = tonumber(s.session_skill_gain) or 0;
+            local _, gain_per_hour = session_skillups_per_hour();
+            if (gain_per_hour == nil) then
+                imgui.Text(('Skill-Ups/Hour: --  (+%.1f this session)'):format(
+                               session_gain));
             else
-                imgui.Text(('Skill-Ups/Hour: %.1f (+%.1f skill/hr, %d this session)'):format(
-                               per_hour, gain_per_hour,
-                               tonumber(s.session_skillups) or 0));
+                imgui.Text(('Skill-Ups/Hour: +%.1f  (+%.1f this session)'):format(
+                               gain_per_hour, session_gain));
             end
         end
 

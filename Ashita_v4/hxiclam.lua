@@ -94,6 +94,9 @@ local default_settings = T {
     reset_confirm = T {true}, -- the button needs a second click within 3 seconds
     show_prev_sessions = T {true},
     prev_sessions_shown = T {10},
+    prev_sessions_kept = T {50}, -- how many finished sessions are saved (oldest are dropped)
+    prev_sessions_skill = T {true}, -- show skill gained per hour / this session on each row
+    prev_sessions_remove_buttons = T {false}, -- small x button on each row in the window
     show_skill = T {true},
     show_skill_rank = T {true},
     show_rare_items = T {true},
@@ -697,9 +700,10 @@ end
 ----------------------------------------------------------------------------------------------------
 -- NPC sell prices
 -- When an item is sold to an NPC vendor the client sends packet 0x084 (item, inventory index, count)
--- and the server answers with 0x03D (price, inventory index, type, count). Type 1 is the finished
--- sale, whose price is the total gil paid for the stack, so price / count is what the NPC pays
--- for one. That is saved in npc_prices and written into the Item Price list.
+-- and the server answers with 0x03D (price, inventory index, type, count). On HorizonXI that answer
+-- is the appraisal (type 0) and its price is for ONE item, so the price updates as soon as you pick
+-- the item in the sell menu. (Retail also sends a type 1 with the total for the stack.)
+-- The price is saved in npc_prices and written into the Item Price list.
 ----------------------------------------------------------------------------------------------------
 local function pk_u8(d, o) return d:byte(o + 1) or 0; end
 local function pk_u16(d, o) return pk_u8(d, o) + pk_u8(d, o + 1) * 256; end
@@ -755,11 +759,19 @@ local function npc_price_seen(item_id, total, count)
 
     local name, listed = npc_item_name(item_id);
     if (name == nil) then return; end
-    if (s.npc_price_only_listed[1] and not listed) then return; end
 
     local each = math.floor(total / count + 0.5);
     if (type(s.npc_prices) ~= 'table') then s.npc_prices = {}; end
     s.npc_prices[name] = {price = each, seen = os.time()};
+
+    if (s.npc_price_only_listed[1] and not listed) then
+        if (s.npc_price_chat[1]) then
+            print(chat.header(addon.name):append(chat.message(
+                                                     ('NPC pays %sg each for %s (not in your Item Price list, not changed).'):format(
+                                                         format_int(each), title_case(name)))));
+        end
+        return;
+    end
 
     local old = tonumber(hxiclam.pricing[name]);
     if (old ~= each) then
@@ -845,16 +857,21 @@ local function clear_session()
     -- Remember the finished session (skip empty ones) before zeroing it.
     -- gph is the session's final gil/hour (nil if it lasted under a minute).
     local profit = hxiclam.settings.session_profit or 0;
-    if (profit ~= 0) then
+    local skill_gain = tonumber(hxiclam.settings.session_skill_gain) or 0;
+    if (profit ~= 0 or skill_gain > 0) then
         local history = hxiclam.settings.session_history;
         if (type(history) ~= 'table') then history = {}; end
+        local _, skill_per_hour = session_skillups_per_hour();
         table.insert(history, 1, {
             profit = profit,
             gph = session_gil_per_hour(),
             skillups = tonumber(hxiclam.settings.session_skillups) or 0,
+            skill_gain = skill_gain,
+            skill_per_hour = skill_per_hour,
             ended = os.time()
         });
-        while (#history > 10) do table.remove(history); end
+        local keep = math.max(1, tonumber(hxiclam.settings.prev_sessions_kept[1]) or 50);
+        while (#history > keep) do table.remove(history); end
         hxiclam.settings.session_history = history;
     end
 
@@ -1905,7 +1922,7 @@ local function render_general_config()
     section('NPC Sell Prices');
     imgui.Checkbox('Track NPC Sell Prices', s.npc_price_track);
     imgui.ShowHelp(
-        'When you sell an item to an NPC vendor (or click it to see the price), the price the NPC pays for one is saved and the item\'s price in the Item Price tab is updated.');
+        'When you pick an item to sell at an NPC vendor, the price the NPC pays for one is saved and the item\'s price in the Item Price tab is updated.');
     imgui.Checkbox('Only Items In The Price List', s.npc_price_only_listed);
     imgui.ShowHelp('Only updates items already in the Item Price list (the clamming items). Off = adds any item you sell.');
     imgui.Checkbox('Tell Me In Chat', s.npc_price_chat);
@@ -1963,7 +1980,40 @@ local function render_display_config()
     imgui.Checkbox('Collapsible##prev_sessions', s.prev_sessions_collapsible);
     imgui.ShowHelp('Puts the previous sessions under a header you can click to open/close.');
     imgui.InputInt('Sessions Shown', s.prev_sessions_shown);
-    imgui.ShowHelp('How many finished sessions to list (the last 10 are kept).');
+    imgui.ShowHelp('How many finished sessions to list in the window.');
+    imgui.InputInt('Sessions Kept', s.prev_sessions_kept);
+    imgui.ShowHelp('How many finished sessions are saved. Older ones are dropped when a new session ends.');
+    if (s.prev_sessions_kept[1] < 1) then s.prev_sessions_kept[1] = 1; end
+    imgui.Checkbox('Show Skill Gain##prev_skill', s.prev_sessions_skill);
+    imgui.ShowHelp('Shows the skill gained per hour and in total (e.g. +0.6 skill/hr (+0.3)) on each session.');
+    imgui.Checkbox('Remove Buttons In Window##prev_x', s.prev_sessions_remove_buttons);
+    imgui.ShowHelp('Puts a small x button in front of each session in the window to remove it.');
+
+    local history = s.session_history;
+    if (type(history) == 'table' and #history > 0) then
+        imgui.Text(('Saved sessions (%d):'):format(#history));
+        imgui.SameLine();
+        if (imgui.SmallButton('Remove All##prev_remove_all')) then
+            s.session_history = {};
+            history = {};
+        end
+        imgui.ShowHelp('Removes every saved previous session.');
+        local remove_idx = nil;
+        for i, entry in ipairs(history) do
+            if (imgui.SmallButton('Remove##prev_cfg_remove_' .. i)) then
+                remove_idx = i;
+            end
+            imgui.SameLine();
+            local stamp = tonumber(entry.ended) ~= nil and
+                              os.date('%m/%d %H:%M', entry.ended) or '--';
+            imgui.Text(('%d. %sg  (%s)'):format(i, format_int(
+                                                    tonumber(entry.profit) or 0),
+                                                stamp));
+        end
+        if (remove_idx ~= nil) then table.remove(history, remove_idx); end
+    else
+        imgui.TextDisabled('No saved sessions.');
+    end
 
     section('Last Found Items');
     imgui.Checkbox('Collapsible##rare_items', s.rare_collapsible);
@@ -3234,17 +3284,19 @@ ashita.events.register('packet_in', 'packet_in_cb', function(e)
     if (e.id ~= 0x03D) then return; end
     local d = e.data;
     if (type(d) ~= 'string' or #d < 0x10) then return; end
-    if (pk_u8(d, 0x09) ~= 1) then return; end
-
+    -- Type 0 = appraisal: Price is what the NPC pays for ONE (this is the only kind HorizonXI /
+    -- LandSandBoat sends, right when you pick the item to sell). Type 1 = finished sale on retail:
+    -- Price is the total for Count items.
+    local kind = pk_u8(d, 0x09);
     local price = pk_u32(d, 0x04);
     local index = pk_u8(d, 0x08);
-    local count = pk_u32(d, 0x0C);
+    local count = 1;
+    if (kind == 1) then count = math.max(1, pk_u32(d, 0x0C)); end
     local q = hxiclam.npc_sell;
 
     local item_id = nil;
     if (q ~= nil and q.index == index) then
         item_id = q.item_id;
-        if (count == 0) then count = q.count; end
     else
         pcall(function()
             local it = AshitaCore:GetMemoryManager():GetInventory()
@@ -3563,6 +3615,7 @@ ashita.events.register('d3d_present', 'present_cb', function()
             section_header('Previous Sessions', 'prev_sessions',
                            s.prev_sessions_collapsible[1])) then
             local max_shown = math.max(1, s.prev_sessions_shown[1]);
+            local remove_idx = nil;
             for i, entry in ipairs(history) do
                 if (i > max_shown) then break; end
                 local amount = tonumber(entry.profit) or 0;
@@ -3575,14 +3628,32 @@ ashita.events.register('d3d_present', 'present_cb', function()
                 if (tonumber(entry.gph) ~= nil) then
                     rate = '  ' .. format_int(tonumber(entry.gph)) .. 'g/hr';
                 end
-                local text = ('%d. %sg%s%s'):format(i, format_int(amount), rate,
-                                                    stamp);
+                -- Skill gained per hour and in total that session (older rows may lack it).
+                local skill = '';
+                if (s.prev_sessions_skill[1] and tonumber(entry.skill_gain) ~= nil) then
+                    if (tonumber(entry.skill_per_hour) ~= nil) then
+                        skill = ('  +%.1f skill/hr (+%.1f)'):format(
+                                    tonumber(entry.skill_per_hour),
+                                    tonumber(entry.skill_gain));
+                    else
+                        skill = ('  +%.1f skill'):format(tonumber(entry.skill_gain));
+                    end
+                end
+                local text = ('%d. %sg%s%s%s'):format(i, format_int(amount), rate,
+                                                      skill, stamp);
+                if (s.prev_sessions_remove_buttons[1]) then
+                    if (imgui.SmallButton('x##prev_remove_' .. i)) then
+                        remove_idx = i;
+                    end
+                    imgui.SameLine();
+                end
                 if (s.enable_bucket_total_color[1] and amount <= 0) then
                     imgui.TextColored(s.negative_value_bucket_color, text);
                 else
                     imgui.Text(text);
                 end
             end
+            if (remove_idx ~= nil) then table.remove(history, remove_idx); end
         end
 
         -- Last found items, in their own section under Previous Sessions.

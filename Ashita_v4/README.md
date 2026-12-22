@@ -43,6 +43,9 @@ This is an Ashita v4 addon that acts as a tracker for clamming in FFXI; specific
 ## Share
 The Share button in the window opens a menu to send your stats to Say, Party, Linkshell, Linkshell2, Shout, Yell or a Tell. The Share tab in the configuration window picks the channels used by **/hxiclam share**, which stats are included (bucket weight, bucket profit, bucket items, session profit, gil/hour, last session, clamming skill, skill-ups/hour, lifetime profit, last found items), the message prefix, and shows a preview. Long shares are split into several messages sent 2 seconds apart.
 
+## Bucket capacity
+New buckets start at 0/50, or 0/100 once your clamming skill reaches 10 (Bucket Mastery I). The skill is read from skill-up messages; if the addon has not seen one yet, set it with **/hxiclam skill <value>**.
+
 ## Multiple characters
 Settings, the bucket and logs are saved per character. Each character also writes a summary to logs/activity/characters.txt, shown in the Characters tab (and optionally in the window) so you can see every character's skill, bucket and lifetime profit from any of them.
 

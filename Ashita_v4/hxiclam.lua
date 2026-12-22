@@ -887,10 +887,29 @@ local function clear_lifetime() hxiclam.settings.lifetime_profit = 0; end
 -- Defined further down (needs the activity folder helpers). Writes the bucket contents to disk.
 local save_bucket;
 
+-- Reaching clamming skill 10 (Recruit) teaches Bucket Mastery I: every new clamming kit then
+-- starts with a 100 ponze bucket instead of 50. The skill is saved with one decimal, so a small
+-- tolerance covers rounding (10.0 can be stored as 9.9999...).
+local function has_bucket_mastery(skill)
+    return (tonumber(skill) or 0) >= 9.95;
+end
+
+-- Capacity a new bucket starts with at the current clamming skill.
+local function base_bucket_capacity()
+    return has_bucket_mastery(hxiclam.settings.clamming_skill) and 100 or 50;
+end
+
+-- Raises the tracked capacity to the starting capacity, never lowers an upgraded bucket.
+local function raise_bucket_capacity()
+    hxiclam.settings.bucket_capacity = math.max(
+                                           tonumber(hxiclam.settings.bucket_capacity) or 50,
+                                           base_bucket_capacity());
+end
+
 local function clear_bucket()
     hxiclam.settings.bucket = {};
     hxiclam.settings.bucket_weight = 0;
-    hxiclam.settings.bucket_capacity = 50;
+    hxiclam.settings.bucket_capacity = base_bucket_capacity();
     if (save_bucket ~= nil) then save_bucket(); end
     -- note: this only clears the tracked stats. Whether a bucket is in use is tracked
     -- separately (set_bucket_active) since clearing stats doesn't change the kit you hold.
@@ -1006,6 +1025,7 @@ end
 -- Bucket contents, kept in their own text file and rewritten after every change so a reload,
 -- relog, game close or crash can't lose them (settings.save() only runs on unload):
 --   logs/activity/bucketdata_<char>.txt  ->  #capacity|<n>  then one <item>|<count> line per item
+-- #mastery marks files whose capacity already accounts for Bucket Mastery (see load_bucket_data).
 ----------------------------------------------------------------------------------------------------
 local function bucket_data_path()
     local name = AshitaCore:GetMemoryManager():GetParty():GetMemberName(0);
@@ -1022,6 +1042,7 @@ save_bucket = function()
     if (file == nil) then return; end
     file:write(('#capacity|%d\n'):format(
                    tonumber(hxiclam.settings.bucket_capacity) or 50));
+    file:write('#mastery\n');
     for k, v in pairs(hxiclam.settings.bucket) do
         file:write(('%s|%d\n'):format(k, tonumber(v) or 0));
     end
@@ -1040,11 +1061,14 @@ local function load_bucket_data()
 
     local bucket = {};
     local capacity = nil;
+    local mastery_known = false;
     local total = 0;
     for line in file:lines() do
         local cap = line:match('^#capacity|(%d+)');
         if (cap ~= nil) then
             capacity = tonumber(cap);
+        elseif (line:match('^#mastery')) then
+            mastery_known = true;
         else
             local name, count = line:match('^(.-)|(%d+)%s*$');
             if (name ~= nil and name ~= '') then
@@ -1057,6 +1081,9 @@ local function load_bucket_data()
 
     hxiclam.settings.bucket = bucket;
     if (capacity ~= nil) then hxiclam.settings.bucket_capacity = capacity; end
+    -- Files from older versions always started at 50, even with Bucket Mastery. Newer files are
+    -- trusted as is: a 50 ponze bucket bought before skill 10 is still 50 until the next kit.
+    if (not mastery_known) then raise_bucket_capacity(); end
     update_weights(); -- recalculates bucket_weight from the restored items
 
     print(chat.header(addon.name):append(chat.message(
@@ -2690,6 +2717,7 @@ local function render_editor()
             hxiclam.settings.lifetime_profit = lifetime;
             hxiclam.settings.session_history = history;
             hxiclam.settings.clamming_skill = skill;
+            raise_bucket_capacity();
             hxiclam.settings.last_found = last_found;
             hxiclam.rare_buf = nil;
             print(chat.header(addon.name):append(chat.message(
@@ -2977,7 +3005,14 @@ ashita.events.register('command', 'command_cb', function(e)
     if (#args >= 3 and args[2]:any('skill')) then
         local value = tonumber(args[3]);
         if (value ~= nil and value >= 0) then
+            local had_mastery = has_bucket_mastery(hxiclam.settings.clamming_skill);
             hxiclam.settings.clamming_skill = value;
+            -- correcting the skill to 10+ also corrects the bucket being tracked
+            if (not had_mastery and has_bucket_mastery(value)) then
+                raise_bucket_capacity();
+                save_bucket();
+                save_character_summary();
+            end
             print(chat.header(addon.name):append(chat.message(
                                                      ('Clamming skill set to %.1f.'):format(
                                                          value))));
@@ -3148,11 +3183,20 @@ ashita.events.register('text_in', 'text_in_cb', function(e)
     if (skill_now ~= nil) then
         skill_now = skill_now:gsub('%.+$', '');
         local value = tonumber(skill_now);
+        local old_skill = hxiclam.settings.clamming_skill;
         if (value ~= nil) then hxiclam.settings.clamming_skill = value; end
 
         -- count it for skill-ups per hour (the session clock starts if it hasn't yet)
         local gain = tonumber((string.match(message,
                                             "your clamming skill has increased by ([%d]+%.?[%d]*)")));
+        -- The skill was already 10+ before this skill-up but the addon didn't know (e.g. first
+        -- use on this character), so the bucket in use started at 100. When this skill-up is the
+        -- one that reaches 10, the bucket in use keeps its size and the next kit starts at 100.
+        if (value ~= nil and not has_bucket_mastery(old_skill) and
+            has_bucket_mastery(value - (gain or 0))) then
+            raise_bucket_capacity();
+            save_bucket();
+        end
         hxiclam.settings.session_skillups =
             (tonumber(hxiclam.settings.session_skillups) or 0) + 1;
         hxiclam.settings.session_skill_gain =

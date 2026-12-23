@@ -12,17 +12,10 @@ addon.commands = {'/hxiclam'};
 
 require('common');
 local chat = require('chat');
-local d3d = require('d3d8');
 local ffi = require('ffi');
-local fonts = require('fonts');
 local imgui = require('imgui');
-local prims = require('primitives');
-local scaling = require('scaling');
 local settings = require('settings');
 local data = require('constants');
-
-local C = ffi.C;
-local d3d8dev = d3d.get_device();
 
 local logs = T {
     drop_log_dir = 'drops',
@@ -36,8 +29,11 @@ local default_settings = T {
     opacity = T {1.0},
     padding = T {1.0},
     scale = T {1.0},
-    item_index = data.ItemIndex,
-    item_weight_index = data.ItemWeightIndex,
+    -- Filled from the built-in lists by seed_lists(). They must stay empty here: the settings
+    -- library tops up shorter saved lists from these defaults, which would bring removed items back.
+    item_index = {},
+    item_weight_index = {},
+    lists_seeded = false,
     font_scale = T {1.0},
     enable_logging = T {true},
 
@@ -72,7 +68,7 @@ local default_settings = T {
     clamming_skill = 0,
 
     -- Items whose "last found" date/time is shown in the window (lowercase item names).
-    rare_items = {'tropical clam', 'oxblood', 'jacknife'},
+    rare_items = {}, -- filled by seed_lists()
     -- epoch seconds each rare item was last dug up, keyed by item name
     last_found = {},
     -- (old per-item fields, only kept so they can be migrated into last_found)
@@ -190,8 +186,6 @@ local default_settings = T {
 
     enable_tone = T {true},
     tone = 'clam.wav',
-    tone_selected_idx = 1,
-    available_tones = T {'clam.wav'},
 
     -- Screen flash when the dig timer runs out and you can dig again
     flash_enabled = T {false},
@@ -256,7 +250,11 @@ local hxiclam = T {
     share_next = 0, -- os.clock() time when the next share is allowed
     share_popup_tell = T {''}, -- tell name typed in the window's share popup
     characters = nil, -- cached list read from the characters file (nil = read again)
-    characters_read = 0 -- os.clock() of the last read
+    characters_read = 0, -- os.clock() of the last read
+
+    available_tones = T {}, -- file names in the tones folder
+    bucket_loaded_for = nil, -- character whose files are loaded (nil = not logged in)
+    reset_pending = false -- just loaded: apply reset_on_load once the character is known
 };
 
 local MAX_HEIGHT_IN_LINES = 30;
@@ -287,7 +285,7 @@ end
 local function format_int(number)
     if (string.len(number) < 4) then return number end
     if (number ~= nil and number ~= '' and type(number) == 'number') then
-        local i, j, minus, int, fraction =
+        local _, _, minus, int, fraction =
             tostring(number):find('([-]?)(%d+)([.]?%d*)');
 
         -- we sometimes get a nil int from the above tostring, just return number in those cases
@@ -318,7 +316,7 @@ local function format_ago(seconds)
                                   math.floor((seconds % 86400) / 3600));
 end
 
--- Date/time formats offered for the "last found" rows: {example label, os.date format}
+-- Date/time formats (os.date) offered for the "last found" rows
 local time_formats = {
     '%m/%d/%Y %H:%M:%S', '%m/%d %H:%M', '%I:%M %p', '%b %d, %I:%M %p',
     '%Y-%m-%d %H:%M'
@@ -389,7 +387,7 @@ local function combo_pick(label, current_idx, options)
     return picked;
 end
 
-function WriteLog(logtype, item)
+local function write_log(logtype, item)
     -- Current log types supported are drop and turnin
     local logdir = nil
     if logtype == 'drop' then
@@ -416,22 +414,6 @@ function WriteLog(logtype, item)
         file:write(filedata);
         file:close();
     end
-end
-
-----------------------------------------------------------------------------------------------------
--- Helper functions borrowed from luashitacast
-----------------------------------------------------------------------------------------------------
-function GetTimestamp()
-    local pVanaTime = ashita.memory.find('FFXiMain.dll', 0,
-                                         'B0015EC390518B4C24088D4424005068', 0,
-                                         0);
-    local pointer = ashita.memory.read_uint32(pVanaTime + 0x34);
-    local rawTime = ashita.memory.read_uint32(pointer + 0x0C) + 92514960;
-    local timestamp = {};
-    timestamp.day = math.floor(rawTime / 3456);
-    timestamp.hour = math.floor(rawTime / 144) % 24;
-    timestamp.minute = math.floor((rawTime % 144) / 2.4);
-    return timestamp;
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -589,6 +571,28 @@ end
 local function pop_theme(colors, vars)
     if (vars > 0) then imgui.PopStyleVar(vars); end
     if (colors > 0) then imgui.PopStyleColor(colors); end
+end
+
+-- Fills the item and last found lists the first time a character uses the addon (or after a
+-- settings reset). Lists that already have entries are left alone.
+local function seed_lists()
+    local s = hxiclam.settings;
+    if (s.lists_seeded) then return; end
+    local function seed(key, defaults)
+        if (type(s[key]) == 'table' and next(s[key]) ~= nil) then return; end
+        s[key] = {};
+        for i, line in ipairs(defaults) do s[key][i] = line; end
+    end
+    seed('item_index', data.ItemIndex);
+    seed('item_weight_index', data.ItemWeightIndex);
+    seed('rare_items', {'tropical clam', 'oxblood', 'jacknife'});
+    s.lists_seeded = true;
+end
+
+-- True when a dug up item is the given last found item. The game puts a measure word in front of
+-- some items ("piece of oxblood"), so the name also matches without it.
+local function is_rare_item(item, name)
+    return item == name or item:match('^%a+ of (.+)$') == name;
 end
 
 -- Older versions stored the last found times of three fixed items in their own settings.
@@ -790,12 +794,12 @@ local function npc_price_seen(item_id, total, count)
 end
 
 local function update_tones()
-    hxiclam.settings.available_tones = T {};
+    hxiclam.available_tones = T {};
     local tone_path = ("%stones/"):format(addon.path);
     local cmd = 'dir "' .. tone_path .. '" /B';
     local idx = 1;
     for file in io.popen(cmd):lines() do
-        hxiclam.settings.available_tones[idx] = file;
+        hxiclam.available_tones[idx] = file;
         idx = idx + 1;
     end
 end
@@ -927,9 +931,22 @@ local function activity_dir()
                AshitaCore:GetInstallPath());
 end
 
+-- Sets logs.char_name to the character the loaded settings belong to, or nil when logged out.
+-- The settings library knows the name before the party data does on login, and the party data can
+-- still hold the previous character's name after a logout.
+local function update_char_name()
+    local name = nil;
+    if (settings.logged_in == nil) then
+        name = AshitaCore:GetMemoryManager():GetParty():GetMemberName(0);
+    elseif (settings.logged_in) then
+        name = settings.name;
+    end
+    if (name == '') then name = nil; end
+    logs.char_name = name;
+    return name;
+end
+
 local function activity_path()
-    local name = AshitaCore:GetMemoryManager():GetParty():GetMemberName(0);
-    if (name ~= nil and name:len() > 0) then logs.char_name = name; end
     return ('%sactivity_%s.log'):format(activity_dir(),
                                         logs.char_name or 'unknown');
 end
@@ -985,14 +1002,13 @@ end
 --   logs/activity/bucket_<char>.state  ->  <epoch>|<YYYY-MM-DD HH:MM:SS>|active  (or inactive)
 ----------------------------------------------------------------------------------------------------
 local function bucket_state_path()
-    local name = AshitaCore:GetMemoryManager():GetParty():GetMemberName(0);
-    if (name ~= nil and name:len() > 0) then logs.char_name = name; end
     return ('%sbucket_%s.state'):format(activity_dir(),
                                         logs.char_name or 'unknown');
 end
 
 local function set_bucket_active(active)
     hxiclam.settings.bucket_active = active;
+    if (logs.char_name == nil) then return; end
 
     local dir = activity_dir();
     if (not ashita.fs.exists(dir)) then ashita.fs.create_dir(dir); end
@@ -1006,10 +1022,14 @@ local function set_bucket_active(active)
     end
 end
 
--- The file wins over whatever the settings say. No file = leave the settings value alone.
+-- The file wins over whatever the settings say. No file = this character never had a tracked kit,
+-- so the bucket is only in use if there are items in it.
 local function load_bucket_state()
     local file = io.open(bucket_state_path(), 'r');
-    if (file == nil) then return; end
+    if (file == nil) then
+        hxiclam.settings.bucket_active = next(hxiclam.settings.bucket) ~= nil;
+        return;
+    end
     local line = file:read('*l') or '';
     file:close();
 
@@ -1028,13 +1048,12 @@ end
 -- #mastery marks files whose capacity already accounts for Bucket Mastery (see load_bucket_data).
 ----------------------------------------------------------------------------------------------------
 local function bucket_data_path()
-    local name = AshitaCore:GetMemoryManager():GetParty():GetMemberName(0);
-    if (name ~= nil and name:len() > 0) then logs.char_name = name; end
     return ('%sbucketdata_%s.txt'):format(activity_dir(),
                                           logs.char_name or 'unknown');
 end
 
 save_bucket = function()
+    if (logs.char_name == nil) then return; end
     local dir = activity_dir();
     if (not ashita.fs.exists(dir)) then ashita.fs.create_dir(dir); end
 
@@ -1055,7 +1074,7 @@ local function load_bucket_data()
     if (file == nil) then
         -- No file yet (first run of this version): seed it from the bucket we already have
         -- so the next reload restores it.
-        if (logs.char_name ~= nil) then save_bucket(); end
+        save_bucket();
         return;
     end
 
@@ -1197,6 +1216,28 @@ local function save_character_summary()
     out:write(table.concat(lines, '\n') .. '\n');
     out:close();
     hxiclam.characters = nil; -- read again next time it is shown
+end
+
+-- Fills in last found times that are still empty from the activity log.
+local function backfill_last_found()
+    local s = hxiclam.settings;
+    local missing = {};
+    for _, name in ipairs(s.rare_items) do
+        if ((tonumber(s.last_found[name]) or 0) == 0) then table.insert(missing, name); end
+    end
+    if (#missing == 0) then return; end
+
+    local file = io.open(activity_path(), 'r');
+    if (file == nil) then return; end
+    for line in file:lines() do
+        local epoch, label = line:match('^(%d+)|[^|]*|(.-)%s*$');
+        if (epoch ~= nil) then
+            for _, name in ipairs(missing) do
+                if (is_rare_item(label, name)) then s.last_found[name] = tonumber(epoch); end
+            end
+        end
+    end
+    file:close();
 end
 
 -- Cached list, re-read at most every 5 seconds.
@@ -1343,7 +1384,7 @@ end
 local function tone_combo(label, current)
     local picked = nil;
     if (imgui.BeginCombo(label, current or '')) then
-        for _, v in ipairs(hxiclam.settings.available_tones) do
+        for _, v in ipairs(hxiclam.available_tones) do
             if (imgui.Selectable(v, v == current)) then picked = v; end
             if (v == current) then imgui.SetItemDefaultFocus(); end
         end
@@ -1436,6 +1477,49 @@ local function bucket_over_capacity()
     return (tonumber(s.bucket_weight) or 0) > (tonumber(s.bucket_capacity) or 50);
 end
 
+-- Loads the current character's files on top of its settings. Called when the addon loads, on
+-- login / logout / character switch and when the settings are reloaded or reset.
+local function load_character()
+    seed_lists();
+    update_pricing();
+    update_weights();
+    migrate_last_found();
+    hxiclam.rare_buf = nil;
+    hxiclam.play_tone = false;
+    hxiclam.flash_pending = false;
+    hxiclam.flash_start = 0;
+    hxiclam.share_status = nil;
+    hxiclam.last_attempt = ashita.time.clock()['ms'];
+
+    hxiclam.bucket_loaded_for = update_char_name();
+    if (hxiclam.bucket_loaded_for == nil) then
+        -- Logged out: these are the shared default settings, so they must not keep a bucket.
+        hxiclam.last_activity = 0;
+        hxiclam.settings.bucket = {};
+        hxiclam.settings.bucket_weight = 0;
+        hxiclam.settings.bucket_active = false;
+        return;
+    end
+
+    -- Read first: a finished session's gil/hour stops at the last activity.
+    hxiclam.last_activity = read_last_activity();
+    backfill_last_found();
+    if (hxiclam.reset_pending) then
+        hxiclam.reset_pending = false;
+        if (hxiclam.settings.reset_on_load[1]) then
+            print(chat.header(addon.name):append(chat.message(
+                                                     'Reset session on load (bucket kept).')));
+            clear_session();
+        end
+    end
+
+    load_bucket_state();
+    load_bucket_data();
+    hxiclam.turnin_warned = turnin_warning_due(); -- don't re-announce a bucket that was already full
+    hxiclam.broken_warned = bucket_over_capacity();
+    save_character_summary();
+end
+
 -- Called after each dig: prints / plays the warning once per bucket when the limit is reached.
 -- Going over capacity replaces the "consider turning in" message with the bucket broken one.
 local function check_turnin_warning()
@@ -1512,7 +1596,7 @@ local function share_parts()
         table.insert(parts, ('Bucket %s/%spz'):format(tostring(s.bucket_weight),
                                                       tostring(s.bucket_capacity)));
     end
-    local rows, _, _, _, _, total_value = item_rows();
+    local _, _, _, _, _, total_value = item_rows();
     if (s.share_bucket_value[1]) then
         local v = total_value;
         if (s.clamming.bucket_subtract[1]) then
@@ -2719,7 +2803,8 @@ local function render_editor()
             hxiclam.settings.clamming_skill = skill;
             raise_bucket_capacity();
             hxiclam.settings.last_found = last_found;
-            hxiclam.rare_buf = nil;
+            save_character_summary();
+            settings.save();
             print(chat.header(addon.name):append(chat.message(
                                                      'Settings reset to defaults.')));
         end
@@ -2819,31 +2904,11 @@ end
 settings.register('settings', 'settings_update', function(s)
     if (s ~= nil) then hxiclam.settings = s; end
 
-    -- Save the current settings..
-    settings.save();
-    update_pricing();
-    update_weights();
-    migrate_last_found();
-    hxiclam.rare_buf = nil;
+    -- raw text boxes still hold the previous list
+    for _, st in pairs(list_states) do st.raw_buf = nil; end
 
-    -- The character name may not have been available when the addon first loaded
-    -- (e.g. autoloaded at the login screen), or this is a switch to another character, so
-    -- load this character's files. Nothing from the previous character is carried over.
-    local name = AshitaCore:GetMemoryManager():GetParty():GetMemberName(0);
-    if (name ~= nil and name:len() > 0) then logs.char_name = name; end
-    hxiclam.last_activity = read_last_activity();
-    hxiclam.last_attempt = ashita.time.clock()['ms'];
-    hxiclam.play_tone = false;
-    hxiclam.flash_pending = false;
-    hxiclam.flash_start = 0;
-    hxiclam.turnin_warned = false;
-    hxiclam.share_status = nil;
-    load_bucket_state();
-    load_bucket_data();
-    hxiclam.turnin_warned = turnin_warning_due(); -- don't re-announce a bucket that was already full
-    hxiclam.broken_warned = bucket_over_capacity();
-    hxiclam.bucket_loaded_for = logs.char_name;
-    save_character_summary();
+    load_character();
+    settings.save();
 end);
 
 --[[
@@ -2851,30 +2916,11 @@ end);
 * desc : Event called when the addon is being loaded.
 --]]
 ashita.events.register('load', 'load_cb', function()
-    update_pricing();
-    update_weights();
     update_tones();
-    migrate_last_found();
-
-    -- Only the session profit is reset on load, the bucket is kept (it is restored from its
-    -- own file below).
-    if (hxiclam.settings.reset_on_load[1]) then
-        print(chat.header(addon.name):append(chat.message(
-                                                 'Reset session on reload (bucket kept).')));
-        clear_session();
-    end
-
-    local name = AshitaCore:GetMemoryManager():GetParty():GetMemberName(0);
-    if (name ~= nil and name:len() > 0) then logs.char_name = name; end
-
-    -- Pick up where the activity file left off so the last activity time survives reloads/relogs.
-    hxiclam.last_activity = read_last_activity();
-    load_bucket_state();
-    load_bucket_data();
-    hxiclam.turnin_warned = turnin_warning_due(); -- don't re-announce a bucket that was already full
-    hxiclam.broken_warned = bucket_over_capacity();
-    hxiclam.bucket_loaded_for = logs.char_name;
-    save_character_summary();
+    -- Only the session profit is reset on load, the bucket is kept. When the addon is loaded
+    -- before logging in, the reset happens once the character is known.
+    hxiclam.reset_pending = true;
+    load_character();
 end);
 
 --[[
@@ -3011,8 +3057,8 @@ ashita.events.register('command', 'command_cb', function(e)
             if (not had_mastery and has_bucket_mastery(value)) then
                 raise_bucket_capacity();
                 save_bucket();
-                save_character_summary();
             end
+            save_character_summary();
             print(chat.header(addon.name):append(chat.message(
                                                      ('Clamming skill set to %.1f.'):format(
                                                          value))));
@@ -3173,8 +3219,8 @@ ashita.events.register('text_in', 'text_in_cb', function(e)
     local bucket_turnin = string.match(message, "you return the clamming kit");
     local overweight = string.match(message,
                                     ".*for the bucket and its bottom breaks.*");
-    local incident =
-        string.match(message, ".*somthing jumps into your bucket.*"); -- need an example text of this
+    -- "Something jumps into your bucket and breaks through the bottom! ..."
+    local incident = string.match(message, "something jumps into your bucket");
 
     -- "Your clamming skill has increased by 0.1 raising it to 0.6."
     -- Whole numbers arrive as "raising it to 1." so the sentence's period is stripped first.
@@ -3210,9 +3256,11 @@ ashita.events.register('text_in', 'text_in_cb', function(e)
     -- Update last attempt timestamp if any clamming action occurs
     if (bucket or item or bucket_turnin or overweight or incident) then
         hxiclam.last_attempt = ashita.time.clock()['ms']
-        record_activity(item or (bucket and 'bucket obtained') or
-                            (bucket_turnin and 'bucket turned in') or
-                            'bucket lost');
+        -- the message for a dig that breaks the bucket has both the item and the loss in it
+        if (item) then record_activity(item); end
+        if (bucket) then record_activity('bucket obtained'); end
+        if (bucket_turnin) then record_activity('bucket turned in'); end
+        if (overweight or incident) then record_activity('bucket lost'); end
         -- (no longer auto-shows the window: if you hid it, it stays hidden)
     end
 
@@ -3244,7 +3292,7 @@ ashita.events.register('text_in', 'text_in_cb', function(e)
             hxiclam.settings.last_found = {};
         end
         for _, name in ipairs(hxiclam.settings.rare_items) do
-            if (item == name) then
+            if (is_rare_item(item, name)) then
                 hxiclam.settings.last_found[name] = os.time();
             end
         end
@@ -3258,7 +3306,7 @@ ashita.events.register('text_in', 'text_in_cb', function(e)
 
         -- Log the item
         if (hxiclam.settings.enable_logging[1]) then
-            WriteLog('drop', item);
+            write_log('drop', item);
         end
 
         -- Update bucket weight
@@ -3284,7 +3332,7 @@ ashita.events.register('text_in', 'text_in_cb', function(e)
 
                 -- Log the items turned in
                 if (hxiclam.settings.enable_logging[1]) then
-                    for i = 1, v do WriteLog('turnin', k); end
+                    for _ = 1, v do write_log('turnin', k); end
                 end
             end
             add_profit(turnin_total);
@@ -3352,30 +3400,12 @@ ashita.events.register('packet_in', 'packet_in_cb', function(e)
 end);
 
 --[[
-* event: d3d_beginscene
-* desc : Event called when the Direct3D device is beginning a scene.
---]]
-ashita.events.register('d3d_beginscene', 'beginscene_cb',
-                       function(isRenderingBackBuffer) end);
-
---[[
 * event: d3d_present
 * desc : Event called when the Direct3D device is presenting a scene.
 --]]
 ashita.events.register('d3d_present', 'present_cb', function()
-    -- Once per character: make sure the saved bucket is restored even if the character name
-    -- wasn't known yet when the addon loaded (e.g. autoloaded at the login screen).
-    local pname = AshitaCore:GetMemoryManager():GetParty():GetMemberName(0);
-    if (pname ~= nil and pname:len() > 0 and hxiclam.bucket_loaded_for ~= pname) then
-        hxiclam.bucket_loaded_for = pname;
-        logs.char_name = pname;
-        hxiclam.last_activity = read_last_activity();
-        load_bucket_state();
-        load_bucket_data();
-        hxiclam.turnin_warned = turnin_warning_due();
-        hxiclam.broken_warned = bucket_over_capacity();
-        save_character_summary();
-    end
+    -- Catches a login the settings callback missed.
+    if (update_char_name() ~= hxiclam.bucket_loaded_for) then load_character(); end
 
     render_editor();
     render_flash();
@@ -3405,7 +3435,7 @@ ashita.events.register('d3d_present', 'present_cb', function()
     imgui.SetNextWindowBgAlpha(s.opacity[1]);
     imgui.SetNextWindowSize({-1, -1}, ImGuiCond_Always);
     if (imgui.Begin('HXIClam##Display', s.visible[1], flags)) then
-        local timer_display = s.dig_timer;
+        local timer_display;
 
         if (s.dig_timer_countdown) then
             local dig_diff = (math.floor(s.last_dig / 1000.0) + 10) -

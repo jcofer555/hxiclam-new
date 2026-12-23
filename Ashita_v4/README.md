@@ -14,13 +14,7 @@ This is an Ashita v4 addon that acts as a tracker for clamming in FFXI; specific
 
 /hxiclam show - Shows the hxiclam window
 
-/hxiclam show session - Shows the session stats in the hxiclam window
-
-/hxiclam show summary - Shows the HXIClam session summary
-
 /hxiclam hide - Hides the hxiclam window
-
-/hxiclam hide session - Hides the session stats in the hxiclam window
 
 /hxiclam share - Shares your stats to the channels ticked in the Share tab
 
@@ -39,6 +33,24 @@ This is an Ashita v4 addon that acts as a tracker for clamming in FFXI; specific
 /hxiclam clear bucket - Clears the clamming bucket data
 
 /hxiclam clear session - Clears the clamming session data
+
+/hxiclam reset - Resets the session profit (lifetime profit is kept)
+
+/hxiclam reset lifetime - Resets the lifetime profit
+
+/hxiclam bucket on | off - Marks the bucket as in use or not, if the status is wrong
+
+/hxiclam bucket rebuild - Rebuilds the bucket contents from the activity log
+
+/hxiclam skill <value> - Sets the tracked clamming skill
+
+/hxiclam theme [name] - Applies a theme preset (no name lists them)
+
+/hxiclam items [on|off] - Shows or hides the per item report
+
+/hxiclam save - Saves the settings
+
+/hxiclam reload - Reloads the settings from disk
 
 ## Share
 The Share button in the window opens a menu to send your stats to Say, Party, Linkshell, Linkshell2, Shout, Yell or a Tell. The Share tab in the configuration window picks the channels used by **/hxiclam share**, which stats are included (bucket weight, bucket profit, bucket items, session profit, gil/hour, last session, clamming skill, skill-ups/hour, lifetime profit, last found items), the message prefix, and shows a preview. Long shares are split into several messages sent 2 seconds apart.

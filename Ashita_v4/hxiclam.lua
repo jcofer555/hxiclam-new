@@ -232,6 +232,7 @@ local hxiclam = T {
 
     last_attempt = ashita.time.clock()['ms'],
     bibiki_shown_for = nil, -- character the window was opened for on this visit to Bibiki Bay
+    force_show = T {false}, -- show the window outside Bibiki Bay until it is hidden again (not saved)
     pricing = T {},
     weights = T {},
 
@@ -658,7 +659,7 @@ local function print_help(isError)
         {'/hxiclam share t <name>', 'Shares your stats in a tell.'},
         {'/hxiclam theme [name]', 'Applies a theme preset (no name lists them).'},
         {'/hxiclam items [on|off]', 'Shows/hides the per item report (no argument toggles).'},
-        {'/hxiclam show', 'Shows the HXIClam information.'},
+        {'/hxiclam show', 'Shows the HXIClam information (also outside Bibiki Bay, until you hide it).'},
         {'/hxiclam hide', 'Hides the HXIClam information.'},
         {'/hxiclam update', 'Updates the HXIClam item pricing and weight info.'},
         {'/hxiclam update pricing', 'Updates the HXIClam item pricing info.'},
@@ -936,6 +937,19 @@ end
 
 local function in_bibiki_bay()
     return AshitaCore:GetMemoryManager():GetParty():GetMemberZone(0) == BIBIKI_BAY_ZONE_ID;
+end
+
+-- Shows or hides the window. Showing it outside Bibiki Bay overrides "Only Show In Bibiki Bay" until
+-- it is hidden again, the character logs out or the addon is reloaded.
+local function set_window_shown(shown)
+    local s = hxiclam.settings;
+    s.visible[1] = shown;
+    hxiclam.last_attempt = ashita.time.clock()['ms']; -- restart the idle hide timer
+    if (not shown) then
+        hxiclam.force_show[1] = false;
+    elseif (s.bibiki_only[1] and not in_bibiki_bay()) then
+        hxiclam.force_show[1] = true;
+    end
 end
 
 -- Sets logs.char_name to the character the loaded settings belong to, or nil when logged out.
@@ -1914,14 +1928,20 @@ local function render_general_config()
 
     imgui.Text('Window');
     if (imgui.Checkbox('Visible', s.visible)) then
-        -- if the checkbox is interacted with, reset the last_attempt
-        -- to force the window back open
-        hxiclam.last_attempt = ashita.time.clock()['ms'];
+        set_window_shown(s.visible[1]);
     end
     imgui.ShowHelp('Toggles if HXIClam is visible or not.');
     imgui.Checkbox('Only Show In Bibiki Bay', s.bibiki_only);
     imgui.ShowHelp(
         'Always shows the window in Bibiki Bay and hides it in every other zone. /hxiclam hide still closes it until you next enter the zone.');
+    if (s.bibiki_only[1]) then
+        if (imgui.Checkbox('Force Show In Every Zone', hxiclam.force_show) and
+            hxiclam.force_show[1]) then
+            s.visible[1] = true;
+        end
+        imgui.ShowHelp(
+            'Shows the window outside Bibiki Bay too, until you untick this, use /hxiclam hide, log out or reload. /hxiclam show does the same.');
+    end
     imgui.Checkbox('Lock Window Position', s.lock_window);
     imgui.ShowHelp('Stops the window from being dragged around.');
     imgui.InputInt('Hide After Idle Minutes', s.auto_hide_minutes);
@@ -3148,19 +3168,13 @@ ashita.events.register('command', 'command_cb', function(e)
 
     -- Handle: /hxiclam show - Shows the hxiclam object.
     if (#args >= 2 and args[2]:any('show')) then
-        -- reset last attempt on show command to reset the idle hide timer
-        hxiclam.last_attempt = ashita.time.clock()['ms'];
-        hxiclam.settings.visible[1] = true;
-        if (hxiclam.settings.bibiki_only[1] and not in_bibiki_bay()) then
-            print(chat.header(addon.name):append(chat.message(
-                'The window only shows in Bibiki Bay. Untick "Only Show In Bibiki Bay" in /hxiclam to see it everywhere.')));
-        end
+        set_window_shown(true);
         return;
     end
 
     -- Handle: /hxiclam hide - Hides the hxiclam object.
     if (#args >= 2 and args[2]:any('hide')) then
-        hxiclam.settings.visible[1] = false;
+        set_window_shown(false);
         return;
     end
 
@@ -3430,11 +3444,15 @@ ashita.events.register('d3d_present', 'present_cb', function()
     -- logging in there), so an earlier /hxiclam hide only lasts for that visit.
     local bibiki_only = s.bibiki_only[1];
     if (bibiki_only) then
-        if (hxiclam.bucket_loaded_for == nil or not in_bibiki_bay()) then
+        if (hxiclam.bucket_loaded_for == nil) then
             hxiclam.bibiki_shown_for = nil;
+            hxiclam.force_show[1] = false;
             return;
         end
-        if (hxiclam.bibiki_shown_for ~= hxiclam.bucket_loaded_for) then
+        if (not in_bibiki_bay()) then
+            hxiclam.bibiki_shown_for = nil;
+            if (not hxiclam.force_show[1]) then return; end
+        elseif (hxiclam.bibiki_shown_for ~= hxiclam.bucket_loaded_for) then
             hxiclam.bibiki_shown_for = hxiclam.bucket_loaded_for;
             s.visible[1] = true;
         end

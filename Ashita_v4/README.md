@@ -16,6 +16,8 @@ This is an Ashita v4 addon that acts as a tracker for clamming in FFXI; specific
 
 /hxiclam hide - Hides the hxiclam window
 
+By default the window always shows in Bibiki Bay and is hidden in every other zone. Hiding it there lasts until you next enter the zone. Untick "Only Show In Bibiki Bay" on the General tab of /hxiclam to show it everywhere.
+
 /hxiclam share - Shares your stats to the channels ticked in the Share tab
 
 /hxiclam share <s|p|l|l2|sh|yell> - Shares your stats to that channel

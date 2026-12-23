@@ -45,6 +45,7 @@ local default_settings = T {
 
     -- Window behaviour
     lock_window = T {false}, -- stops the window from being dragged
+    bibiki_only = T {true}, -- always show the window in Bibiki Bay and hide it everywhere else
     auto_hide_minutes = T {0}, -- hide the window after this many minutes without clamming (0 = never)
 
     -- Gil/hour clock: stop counting after this many idle minutes so AFK time doesn't drag it down
@@ -230,6 +231,7 @@ local hxiclam = T {
     reset_confirm_until = 0, -- clock ms until which the window reset button asks to confirm
 
     last_attempt = ashita.time.clock()['ms'],
+    bibiki_shown_for = nil, -- character the window was opened for on this visit to Bibiki Bay
     pricing = T {},
     weights = T {},
 
@@ -258,6 +260,7 @@ local hxiclam = T {
 };
 
 local MAX_HEIGHT_IN_LINES = 30;
+local BIBIKI_BAY_ZONE_ID = 4;
 
 ----------------------------------------------------------------------------------------------------
 -- Helper functions
@@ -929,6 +932,10 @@ end
 local function activity_dir()
     return ('%s/addons/hxiclam/logs/activity/'):format(
                AshitaCore:GetInstallPath());
+end
+
+local function in_bibiki_bay()
+    return AshitaCore:GetMemoryManager():GetParty():GetMemberZone(0) == BIBIKI_BAY_ZONE_ID;
 end
 
 -- Sets logs.char_name to the character the loaded settings belong to, or nil when logged out.
@@ -1912,11 +1919,14 @@ local function render_general_config()
         hxiclam.last_attempt = ashita.time.clock()['ms'];
     end
     imgui.ShowHelp('Toggles if HXIClam is visible or not.');
+    imgui.Checkbox('Only Show In Bibiki Bay', s.bibiki_only);
+    imgui.ShowHelp(
+        'Always shows the window in Bibiki Bay and hides it in every other zone. /hxiclam hide still closes it until you next enter the zone.');
     imgui.Checkbox('Lock Window Position', s.lock_window);
     imgui.ShowHelp('Stops the window from being dragged around.');
     imgui.InputInt('Hide After Idle Minutes', s.auto_hide_minutes);
     imgui.ShowHelp(
-        'Hides the window after this many minutes without clamming. 0 = never hide. /hxiclam show brings it back.');
+        'Hides the window after this many minutes without clamming. 0 = never hide. /hxiclam show brings it back. Not used while Only Show In Bibiki Bay is on.');
     imgui.SliderFloat('Opacity', s.opacity, 0.125, 1.0, '%.3f');
     imgui.ShowHelp('The opacity of the HXIClam window.');
     imgui.SliderFloat('Font Scale', s.font_scale, 0.1, 2.0, '%.3f');
@@ -3141,6 +3151,10 @@ ashita.events.register('command', 'command_cb', function(e)
         -- reset last attempt on show command to reset the idle hide timer
         hxiclam.last_attempt = ashita.time.clock()['ms'];
         hxiclam.settings.visible[1] = true;
+        if (hxiclam.settings.bibiki_only[1] and not in_bibiki_bay()) then
+            print(chat.header(addon.name):append(chat.message(
+                'The window only shows in Bibiki Bay. Untick "Only Show In Bibiki Bay" in /hxiclam to see it everywhere.')));
+        end
         return;
     end
 
@@ -3412,6 +3426,20 @@ ashita.events.register('d3d_present', 'present_cb', function()
 
     local s = hxiclam.settings;
 
+    -- Optionally only show the window in Bibiki Bay. It opens by itself on entering the zone (or
+    -- logging in there), so an earlier /hxiclam hide only lasts for that visit.
+    local bibiki_only = s.bibiki_only[1];
+    if (bibiki_only) then
+        if (hxiclam.bucket_loaded_for == nil or not in_bibiki_bay()) then
+            hxiclam.bibiki_shown_for = nil;
+            return;
+        end
+        if (hxiclam.bibiki_shown_for ~= hxiclam.bucket_loaded_for) then
+            hxiclam.bibiki_shown_for = hxiclam.bucket_loaded_for;
+            s.visible[1] = true;
+        end
+    end
+
     -- Hide the hxiclam object if not visible..
     if (not s.visible[1]) then return; end
 
@@ -3420,7 +3448,7 @@ ashita.events.register('d3d_present', 'present_cb', function()
 
     -- Optionally hide the window after a while without clamming (/hxiclam show brings it back).
     local hide_minutes = s.auto_hide_minutes[1];
-    if (hide_minutes > 0 and
+    if (not bibiki_only and hide_minutes > 0 and
         (ashita.time.clock()['ms'] - hxiclam.last_attempt) > hide_minutes * 60000) then
         return;
     end

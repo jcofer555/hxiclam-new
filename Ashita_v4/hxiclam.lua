@@ -772,14 +772,8 @@ local function npc_price_seen(item_id, total, count)
     if (type(s.npc_prices) ~= 'table') then s.npc_prices = {}; end
     s.npc_prices[name] = {price = each, seen = os.time()};
 
-    if (s.npc_price_only_listed[1] and not listed) then
-        if (s.npc_price_chat[1]) then
-            print(chat.header(addon.name):append(chat.message(
-                                                     ('NPC pays %sg each for %s (not in your Item Price list, not changed).'):format(
-                                                         format_int(each), title_case(name)))));
-        end
-        return;
-    end
+    -- Items that aren't tracked are skipped without a chat message.
+    if (s.npc_price_only_listed[1] and not listed) then return; end
 
     local old = tonumber(hxiclam.pricing[name]);
     if (old ~= each) then

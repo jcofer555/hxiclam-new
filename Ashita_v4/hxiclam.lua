@@ -889,16 +889,15 @@ local function clear_lifetime() hxiclam.settings.lifetime_profit = 0; end
 -- Defined further down (needs the activity folder helpers). Writes the bucket contents to disk.
 local save_bucket;
 
--- Reaching clamming skill 10 (Recruit) teaches Bucket Mastery I: every new clamming kit then
--- starts with a 100 ponze bucket instead of 50. The skill is saved with one decimal, so a small
--- tolerance covers rounding (10.0 can be stored as 9.9999...).
-local function has_bucket_mastery(skill)
-    return (tonumber(skill) or 0) >= 9.95;
-end
-
--- Capacity a new bucket starts with at the current clamming skill.
-local function base_bucket_capacity()
-    return has_bucket_mastery(hxiclam.settings.clamming_skill) and 100 or 50;
+-- Capacity a new clamming kit starts with at a clamming skill (default: the current one).
+-- Bucket Mastery raises it: 50 ponzes below skill 10, 100 from 10 (Recruit), 150 from 20
+-- (Initiate). The skill has one decimal, so a small tolerance covers rounding (10.0 can be
+-- stored as 9.9999...).
+local function base_bucket_capacity(skill)
+    skill = tonumber(skill or hxiclam.settings.clamming_skill) or 0;
+    if (skill >= 19.95) then return 150; end
+    if (skill >= 9.95) then return 100; end
+    return 50;
 end
 
 -- Raises the tracked capacity to the starting capacity, never lowers an upgraded bucket.
@@ -1116,7 +1115,7 @@ local function load_bucket_data()
     hxiclam.settings.bucket = bucket;
     if (capacity ~= nil) then hxiclam.settings.bucket_capacity = capacity; end
     -- Files from older versions always started at 50, even with Bucket Mastery. Newer files are
-    -- trusted as is: a 50 ponze bucket bought before skill 10 is still 50 until the next kit.
+    -- trusted as is: a bucket bought before skill 10 or 20 keeps its size until the next kit.
     if (not mastery_known) then raise_bucket_capacity(); end
     update_weights(); -- recalculates bucket_weight from the restored items
 
@@ -3075,10 +3074,10 @@ ashita.events.register('command', 'command_cb', function(e)
     if (#args >= 3 and args[2]:any('skill')) then
         local value = tonumber(args[3]);
         if (value ~= nil and value >= 0) then
-            local had_mastery = has_bucket_mastery(hxiclam.settings.clamming_skill);
+            local old_base = base_bucket_capacity();
             hxiclam.settings.clamming_skill = value;
-            -- correcting the skill to 10+ also corrects the bucket being tracked
-            if (not had_mastery and has_bucket_mastery(value)) then
+            -- correcting the skill to 10+ or 20+ also corrects the bucket being tracked
+            if (base_bucket_capacity(value) > old_base) then
                 raise_bucket_capacity();
                 save_bucket();
             end
@@ -3257,13 +3256,18 @@ ashita.events.register('text_in', 'text_in_cb', function(e)
         -- count it for skill-ups per hour (the session clock starts if it hasn't yet)
         local gain = tonumber((string.match(message,
                                             "your clamming skill has increased by ([%d]+%.?[%d]*)")));
-        -- The skill was already 10+ before this skill-up but the addon didn't know (e.g. first
-        -- use on this character), so the bucket in use started at 100. When this skill-up is the
-        -- one that reaches 10, the bucket in use keeps its size and the next kit starts at 100.
-        if (value ~= nil and not has_bucket_mastery(old_skill) and
-            has_bucket_mastery(value - (gain or 0))) then
-            raise_bucket_capacity();
-            save_bucket();
+        -- The skill was already 10+ / 20+ before this skill-up but the addon didn't know (e.g.
+        -- first use on this character), so the bucket in use started bigger than tracked. When
+        -- this skill-up is the one that reaches 10 or 20, the bucket in use keeps its size and
+        -- the next kit starts bigger.
+        if (value ~= nil) then
+            local known_base = base_bucket_capacity(value - (gain or 0));
+            if (known_base > base_bucket_capacity(old_skill or 0)) then
+                hxiclam.settings.bucket_capacity = math.max(
+                                                       tonumber(hxiclam.settings.bucket_capacity) or 50,
+                                                       known_base);
+                save_bucket();
+            end
         end
         hxiclam.settings.session_skillups =
             (tonumber(hxiclam.settings.session_skillups) or 0) + 1;

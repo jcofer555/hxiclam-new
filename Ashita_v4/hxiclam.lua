@@ -2021,7 +2021,7 @@ local function render_general_config()
     section('Fragile Bucket Warning');
     imgui.Checkbox('Warn On Fragile Bucket', s.bucket_break_warn);
     imgui.ShowHelp(
-        'Shows a warning line in the window while you hold a bucket whose capacity is at least the value below (e.g. 200 ponze buckets break easily).');
+        'Shows a warning line in the window while you hold a bucket whose capacity is at least the value below (e.g. 200 ponze buckets break easily). Never shown once your clamming skill is 10 or higher.');
     imgui.InputInt('Warn At Capacity', s.bucket_break_capacity);
     imgui.ShowHelp('The bucket capacity (the number after the slash) that triggers the warning.');
     imgui.ColorEdit4('Warning Color', s.bucket_break_color);
@@ -3578,8 +3578,9 @@ ashita.events.register('d3d_present', 'present_cb', function()
             if (bucket_weight_font_pushed) then imgui.PopFont(); end
         end
 
-        -- Warning for big buckets that break easily (shown even if the weight row is hidden)
-        if (s.bucket_break_warn[1] and
+        -- Warning for big buckets that break easily (shown even if the weight row is hidden).
+        -- Not needed from skill 10 on (starting capacity above 50), where Bucket Mastery applies.
+        if (s.bucket_break_warn[1] and base_bucket_capacity() <= 50 and
             (tonumber(s.bucket_capacity) or 0) >= s.bucket_break_capacity[1] and
             (s.bucket_active or next(s.bucket) ~= nil)) then
             imgui.TextColored(s.bucket_break_color,

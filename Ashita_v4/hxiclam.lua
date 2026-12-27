@@ -891,10 +891,11 @@ local save_bucket;
 
 -- Capacity a new clamming kit starts with at a clamming skill (default: the current one).
 -- Bucket Mastery raises it: 50 ponzes below skill 10, 100 from 10 (Recruit), 150 from 20
--- (Initiate). The skill has one decimal, so a small tolerance covers rounding (10.0 can be
+-- (Initiate), 200 from 30 (Novice). The skill has one decimal, so a small tolerance covers rounding (10.0 can be
 -- stored as 9.9999...).
 local function base_bucket_capacity(skill)
     skill = tonumber(skill or hxiclam.settings.clamming_skill) or 0;
+    if (skill >= 29.95) then return 200; end
     if (skill >= 19.95) then return 150; end
     if (skill >= 9.95) then return 100; end
     return 50;
@@ -1115,7 +1116,7 @@ local function load_bucket_data()
     hxiclam.settings.bucket = bucket;
     if (capacity ~= nil) then hxiclam.settings.bucket_capacity = capacity; end
     -- Files from older versions always started at 50, even with Bucket Mastery. Newer files are
-    -- trusted as is: a bucket bought before skill 10 or 20 keeps its size until the next kit.
+    -- trusted as is: a bucket bought before skill 10, 20 or 30 keeps its size until the next kit.
     if (not mastery_known) then raise_bucket_capacity(); end
     update_weights(); -- recalculates bucket_weight from the restored items
 
@@ -3076,7 +3077,7 @@ ashita.events.register('command', 'command_cb', function(e)
         if (value ~= nil and value >= 0) then
             local old_base = base_bucket_capacity();
             hxiclam.settings.clamming_skill = value;
-            -- correcting the skill to 10+ or 20+ also corrects the bucket being tracked
+            -- correcting the skill to 10+, 20+ or 30+ also corrects the bucket being tracked
             if (base_bucket_capacity(value) > old_base) then
                 raise_bucket_capacity();
                 save_bucket();
@@ -3256,9 +3257,9 @@ ashita.events.register('text_in', 'text_in_cb', function(e)
         -- count it for skill-ups per hour (the session clock starts if it hasn't yet)
         local gain = tonumber((string.match(message,
                                             "your clamming skill has increased by ([%d]+%.?[%d]*)")));
-        -- The skill was already 10+ / 20+ before this skill-up but the addon didn't know (e.g.
+        -- The skill was already 10+, 20+ or 30+ before this skill-up but the addon didn't know (e.g.
         -- first use on this character), so the bucket in use started bigger than tracked. When
-        -- this skill-up is the one that reaches 10 or 20, the bucket in use keeps its size and
+        -- this skill-up is the one that reaches 10, 20 or 30, the bucket in use keeps its size and
         -- the next kit starts bigger.
         if (value ~= nil) then
             local known_base = base_bucket_capacity(value - (gain or 0));

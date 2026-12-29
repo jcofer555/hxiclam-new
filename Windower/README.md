@@ -20,6 +20,10 @@ This is a Windower addon that acts as a tracker for clamming in FFXI; specifical
 
 //hxiclam hide session - Hides the session stats in the hxiclam window
 
+//hxiclam debug - Logs the next 25 chat messages and their chat modes to debug_modes.log, for troubleshooting
+
+//hxiclam save - Saves the settings
+
 //hxiclam reload - Reloads settings from the hxiclam/data/settings.xml file. This includes updating the pricing and weight for items based on the item pricing and item weights in the file
 
 //hxiclam clear - Clears the clamming bucket and session data
@@ -28,6 +32,8 @@ This is a Windower addon that acts as a tracker for clamming in FFXI; specifical
 
 //hxiclam clear session - Clears the clamming session data
 
+//hxiclam update - Updates the pricing and weights from the loaded settings (update pricing or update weights for only one)
+
 ## Pricing
 Pricing for items is listed in item_index at hxiclam/data/settings.xml. Make sure the format is as follows:
 
@@ -35,7 +41,7 @@ Pricing for items is listed in item_index at hxiclam/data/settings.xml. Make sur
 
 **Example:** pebble:100
 
-This would price pebbles at 100g.  Make sure there are no spaces or commas in any of the lines and the text is in lowercase.
+This would price pebbles at 100g. Write the item name in lowercase exactly as it appears when you find it (spaces in the name are fine, e.g. tropical clam:5227), with no commas in the price.
 
 If you update the prices while in game, make sure to use the **//hxiclam reload** command to update the prices.
 
@@ -46,9 +52,9 @@ Weights for items are listed in item_weight_index at hxiclam/data/settings.xml. 
 
 **Example:** pebble:7
 
-This would set the weight for pebbles at 7 pz. Make sure there are no spaces or commas in any of the lines and the text is in lowercase.
+This would set the weight for pebbles at 7 pz. Write the item name in lowercase exactly as it appears when you find it (spaces in the name are fine, e.g. tropical clam:20), with no commas in the weight.
 
-If you update the weights while in game, make sure to use the **/hxiclam reload** command to update the weights.
+If you update the weights while in game, make sure to use the **//hxiclam reload** command to update the weights.
 
 ## Questions
 If you are having issues or have any questions you can try the [Wiki](https://github.com/jimmy58663/hxiclam/wiki "HXIClam WIki").

@@ -113,7 +113,7 @@ local hxiclam = T {
     -- Editor variables..
     editor = T {is_open = T {false}},
 
-    last_attempt = os.clock(),
+    last_attempt = os.time(),
     pricing = T {},
     weights = T {},
     gil_per_hour = 0,
@@ -263,7 +263,7 @@ local function update_pricing()
             if (k2 == 2) then itemvalue = v2; end
         end
 
-        hxiclam.pricing[itemname] = itemvalue;
+        hxiclam.pricing[itemname] = tonumber(itemvalue) or 0;
     end
 end
 
@@ -276,13 +276,13 @@ local function update_weights()
             if (k2 == 2) then itemvalue = v2; end
         end
 
-        hxiclam.weights[itemname] = itemvalue;
+        hxiclam.weights[itemname] = tonumber(itemvalue) or 0;
 
         hxiclam.bucket_weight = 0
         for k, v in pairs(hxiclam.bucket) do
             if (hxiclam.weights[k] ~= nil) then
                 hxiclam.bucket_weight = hxiclam.bucket_weight +
-                                            hxiclam.weights[k];
+                                            hxiclam.weights[k] * v;
             end
         end
     end
@@ -377,9 +377,16 @@ windower.register_event('load', function()
         clear_bucket();
     end
 
-    local name = windower.ffxi.get_player().name
-    if (name ~= nil and name:len() > 0) then logs.char_name = name; end
+    -- there is no player yet when the addon loads before logging in
+    local player = windower.ffxi.get_player();
+    if (player ~= nil) then logs.char_name = player.name; end
 end);
+
+--[[
+* event: login
+* desc : Event called when a character logs in.
+--]]
+windower.register_event('login', function(name) logs.char_name = name; end);
 
 --[[
 * event: unload
@@ -409,6 +416,15 @@ windower.register_event('addon command', function(command, ...)
     -- Parse the command arguments..
     command = command and command:lower() or '';
     local args = (...) and (...):lower() or '';
+
+    -- Handle: //hxiclam debug - Toggles mode debug output while testing chat filters.
+    if (command:match('debug')) then
+        hxiclam.debug_mode = not hxiclam.debug_mode;
+        hxiclam.debug_count = 0;
+        notice(hxiclam.debug_mode and 'Debug mode enabled.' or
+                   'Debug mode disabled.');
+        return;
+    end
 
     -- Handle: //hxiclam save - Saves the current settings.
     if (command:match('save')) then
@@ -520,7 +536,8 @@ windower.register_event('incoming text',
     -- Ignore player-controlled chat channels. These are user-generated and can be
     -- spoofed to fake clamming drops.
     local ignored_modes = T {
-        1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 157, 212, 214, 220, 222
+        1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 157, 211, 212, 213, 214,
+        219, 220, 221, 222
     };
     if (ignored_modes:contains(original_mode)) then return; end
 
@@ -535,8 +552,8 @@ windower.register_event('incoming text',
     local bucket_turnin = string.match(message, "you return the clamming kit");
     local overweight = string.match(message,
                                     ".*for the bucket and its bottom breaks.*");
-    local incident =
-        string.match(message, ".*somthing jumps into your bucket.*"); -- need an example text of this
+    -- "Something jumps into your bucket and breaks through the bottom! ..."
+    local incident = string.match(message, "something jumps into your bucket");
 
     -- Update last attempt timestamp if any clamming action occurs
     -- show hxiclam once a clamming action occurs
@@ -753,7 +770,7 @@ windower.register_event('prerender', function()
                 hxiclam.gil_per_hour = math.floor(
                                            (total_worth / elapsed_time) * 3600);
             end
-            output_text = output_text .. 'Total Revenue: ' ..
+            output_text = output_text .. '\nTotal Revenue: ' ..
                               format_int(total_worth) .. 'g' .. ' (' ..
                               format_int(hxiclam.gil_per_hour) .. ' gph)';
         end

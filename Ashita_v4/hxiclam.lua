@@ -182,7 +182,6 @@ local default_settings = T {
     bucket_break_color = {1.0, 0.5, 0.0, 1.0},
 
     last_dig = 0,
-    dig_timer = 0,
     dig_timer_countdown = true,
 
     enable_tone = T {true},
@@ -262,6 +261,7 @@ local hxiclam = T {
 
 local MAX_HEIGHT_IN_LINES = 30;
 local BIBIKI_BAY_ZONE_ID = 4;
+local DIG_SECONDS = 10; -- wait between two digs
 
 ----------------------------------------------------------------------------------------------------
 -- Helper functions
@@ -640,6 +640,7 @@ local function print_help(isError)
     local cmds = T {
         {'/hxiclam', 'Toggles the HXIClam editor.'},
         {'/hxiclam edit', 'Toggles the HXIClam editor.'},
+        {'/hxiclam help', 'Lists these commands.'},
         {
             '/hxiclam debug',
             'Toggles chat mode debug output for troubleshooting.'
@@ -680,7 +681,8 @@ local function update_pricing()
     for _, line in pairs(hxiclam.settings.item_index) do
         local parts = split(line, ':');
         if (parts[1] ~= nil and parts[2] ~= nil) then
-            hxiclam.pricing[trim(parts[1])] = parts[2];
+            -- half typed or bad values (raw text mode) count as 0
+            hxiclam.pricing[trim(parts[1]):lower()] = tonumber(trim(parts[2])) or 0;
         end
     end
 end
@@ -691,7 +693,7 @@ local function update_weights()
     for _, line in pairs(hxiclam.settings.item_weight_index) do
         local parts = split(line, ':');
         if (parts[1] ~= nil and parts[2] ~= nil) then
-            hxiclam.weights[trim(parts[1])] = parts[2];
+            hxiclam.weights[trim(parts[1]):lower()] = tonumber(trim(parts[2])) or 0;
         end
     end
 
@@ -748,7 +750,7 @@ local function set_item_price(name, price)
     local found = false;
     for i, line in ipairs(list) do
         local parts = split(line, ':');
-        if (parts[1] ~= nil and trim(parts[1]) == name) then
+        if (parts[1] ~= nil and trim(parts[1]):lower() == name) then
             list[i] = ('%s:%d'):format(name, price);
             found = true;
         end
@@ -795,11 +797,14 @@ local function update_tones()
     hxiclam.available_tones = T {};
     local tone_path = ("%stones/"):format(addon.path);
     local cmd = 'dir "' .. tone_path .. '" /B';
-    local idx = 1;
-    for file in io.popen(cmd):lines() do
-        hxiclam.available_tones[idx] = file;
-        idx = idx + 1;
+    local list = io.popen(cmd);
+    if (list == nil) then return; end
+    for file in list:lines() do
+        if (file:lower():match('%.wav$')) then
+            table.insert(hxiclam.available_tones, file);
+        end
     end
+    list:close();
 end
 
 -- Adds (or subtracts, if negative) gil to both the session and lifetime profit.
@@ -810,23 +815,26 @@ local function add_profit(amount)
                                            amount;
 end
 
--- Gil per hour for the current session, or nil if there isn't enough time yet to be meaningful.
+-- Idle seconds after which the gil/hour clock pauses, or nil if it never pauses.
+local function idle_limit_seconds()
+    if (not hxiclam.settings.gph_pause_idle[1]) then return nil; end
+    return math.max(1, hxiclam.settings.gph_pause_minutes[1]) * 60;
+end
+
+-- Seconds the session clock has run, or nil if under a minute.
 -- The clock runs from the first clamming action of the session. If "pause when idle" is on and
--- you've been idle longer than the pause minutes, the clock stops at your last activity so AFK
--- time doesn't drag it down.
--- Seconds the session clock has run (same clock and idle pause as gil/hour), or nil if under
--- a minute.
+-- you've been idle longer than the pause minutes, the clock stops at your last activity.
+-- record_activity() then leaves that idle time out for good once you start clamming again.
 local function session_elapsed()
     local start = tonumber(hxiclam.settings.session_start) or 0;
     if (start == 0) then return nil; end
 
     local now = os.time();
     local stop = now;
-    if (hxiclam.settings.gph_pause_idle[1]) then
-        local idle_limit = math.max(1, hxiclam.settings.gph_pause_minutes[1]) *
-                               60;
-        if (hxiclam.last_activity > 0 and (now - hxiclam.last_activity) >
-            idle_limit) then stop = hxiclam.last_activity; end
+    local idle_limit = idle_limit_seconds();
+    if (idle_limit ~= nil and hxiclam.last_activity > 0 and
+        (now - hxiclam.last_activity) > idle_limit) then
+        stop = hxiclam.last_activity;
     end
 
     local elapsed = stop - start;
@@ -834,6 +842,7 @@ local function session_elapsed()
     return elapsed;
 end
 
+-- Gil per hour for the current session, or nil if there isn't enough time yet to be meaningful.
 local function session_gil_per_hour()
     local elapsed = session_elapsed();
     if (elapsed == nil) then return nil; end
@@ -968,12 +977,20 @@ end
 
 local function record_activity(label)
     local now = os.time();
-    hxiclam.last_activity = now;
 
-    -- First clamming action of a session starts the gil/hour clock.
-    if ((tonumber(hxiclam.settings.session_start) or 0) == 0) then
+    -- First clamming action of a session starts the gil/hour clock. Coming back from a pause moves
+    -- the start forward by the idle time, so the break doesn't count once you clam again.
+    local start = tonumber(hxiclam.settings.session_start) or 0;
+    if (start == 0) then
         hxiclam.settings.session_start = now;
+    else
+        local idle_limit = idle_limit_seconds();
+        local idle = now - math.max(start, hxiclam.last_activity);
+        if (idle_limit ~= nil and idle > idle_limit) then
+            hxiclam.settings.session_start = start + idle;
+        end
     end
+    hxiclam.last_activity = now;
 
     local dir = activity_dir();
     if (not ashita.fs.exists(dir)) then ashita.fs.create_dir(dir); end
@@ -1387,10 +1404,21 @@ local function play_tone_file(name, volume)
     ashita.misc.play_sound(cache_path);
 end
 
-local function play_sound()
-    if (hxiclam.settings.enable_tone[1] == true and hxiclam.play_tone == true) then
+-- Whole seconds since the last dig. A last dig in the future (the clock restarted since it was
+-- saved) counts as long ago, so the timer can't get stuck.
+local function dig_elapsed()
+    local elapsed = ashita.time.clock()['s'] -
+                        math.floor((tonumber(hxiclam.settings.last_dig) or 0) / 1000.0);
+    if (elapsed < 0) then return DIG_SECONDS; end
+    return elapsed;
+end
+
+-- Plays the dig ready sound once per dig (works even while the main window is hidden).
+local function check_ready_sound()
+    if (not hxiclam.play_tone or dig_elapsed() < DIG_SECONDS) then return; end
+    hxiclam.play_tone = false;
+    if (hxiclam.settings.enable_tone[1]) then
         play_tone_file(hxiclam.settings.tone, hxiclam.settings.tone_volume[1]);
-        hxiclam.play_tone = false;
     end
 end
 
@@ -1775,13 +1803,10 @@ end
 local function render_flash()
     local s = hxiclam.settings;
 
-    if (hxiclam.flash_pending) then
-        local last_dig_s = math.floor(s.last_dig / 1000.0);
-        if (ashita.time.clock()['s'] - last_dig_s >= 10) then
-            hxiclam.flash_pending = false;
-            if (s.flash_enabled[1]) then
-                hxiclam.flash_start = ashita.time.clock()['ms'];
-            end
+    if (hxiclam.flash_pending and dig_elapsed() >= DIG_SECONDS) then
+        hxiclam.flash_pending = false;
+        if (s.flash_enabled[1]) then
+            hxiclam.flash_start = ashita.time.clock()['ms'];
         end
     end
 
@@ -1980,7 +2005,7 @@ local function render_general_config()
     section('Sound');
     imgui.Checkbox('Enable sound', s.enable_tone);
     imgui.ShowHelp(
-        'Enable/Disable a tone to be played when the dig timer is ready.');
+        'Enable/Disable a tone to be played when the dig timer is ready. It works even while the HXIClam window is hidden.');
     local picked_tone = tone_combo('Dig Ready Sound##tone', s.tone);
     if (picked_tone ~= nil) then s.tone = picked_tone; end
     imgui.ShowHelp(
@@ -2981,6 +3006,12 @@ ashita.events.register('command', 'command_cb', function(e)
         return;
     end
 
+    -- Handle: /hxiclam help - Lists the commands.
+    if (#args >= 2 and args[2]:any('help')) then
+        print_help(false);
+        return;
+    end
+
     -- Handle: /hxiclam debug - Toggles mode debug output while testing chat filters.
     if (#args >= 2 and args[2]:any('debug')) then
         hxiclam.debug_mode = not hxiclam.debug_mode;
@@ -3200,6 +3231,13 @@ end);
 ----------------------------------------------------------------------------------------------------
 -- Parse Digging Items + Main Logic
 ----------------------------------------------------------------------------------------------------
+-- Chat modes players can type into: say, shout, yell, tell, party, linkshell, emote (sent 1-7,
+-- received 9-15), command error, unity, linkshell 2 and assist JP/EN (sent and received).
+local ignored_modes = T {
+    1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 157, 211, 212, 213, 214, 219,
+    220, 221, 222
+};
+
 ashita.events.register('text_in', 'text_in_cb', function(e)
     local mode_id = bit.band(e.mode_modified, 0x000000FF);
     if (hxiclam.debug_mode and type(e.message) == 'string') then
@@ -3224,10 +3262,7 @@ ashita.events.register('text_in', 'text_in_cb', function(e)
 
     -- Ignore user-controlled chat channels. Clamming messages are emitted by the
     -- game/system in NPC or message-box modes, not by player say/shout/yell or
-    -- linkshell/party chatter.
-    local ignored_modes = T {
-        1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 157, 212, 214, 220, 222
-    };
+    -- linkshell/party chatter or emotes.
     if (ignored_modes:hasval(mode_id)) then return; end
     local message = e.message;
     message = string.lower(message);
@@ -3305,14 +3340,8 @@ ashita.events.register('text_in', 'text_in_cb', function(e)
         if (hxiclam.settings.bucket_active ~= true) then
             set_bucket_active(true);
         end
-        -- Update last dig time and reset dig_timer
+        -- Restart the dig timer
         hxiclam.settings.last_dig = ashita.time.clock()['ms'];
-
-        if (hxiclam.settings.dig_timer_countdown) then
-            hxiclam.settings.dig_timer = 10;
-        else
-            hxiclam.settings.dig_timer = 0;
-        end
 
         -- Remember when the tracked items were last found
         if (type(hxiclam.settings.last_found) ~= 'table') then
@@ -3384,6 +3413,12 @@ ashita.events.register('text_in', 'text_in_cb', function(e)
     if (bucket or item or bucket_upgrade or bucket_turnin or overweight or incident) then
         save_character_summary();
     end
+
+    -- The profit and skill are only in the settings, so save them here too: a game crash never
+    -- reaches the unload event.
+    if (bucket or bucket_turnin or overweight or incident or skill_now) then
+        settings.save();
+    end
 end);
 
 -- NPC sell price query / sale (outgoing 0x084): remember which item and how many.
@@ -3435,6 +3470,7 @@ ashita.events.register('d3d_present', 'present_cb', function()
     if (update_char_name() ~= hxiclam.bucket_loaded_for) then load_character(); end
 
     render_editor();
+    check_ready_sound();
     render_flash();
 
     local s = hxiclam.settings;
@@ -3480,26 +3516,12 @@ ashita.events.register('d3d_present', 'present_cb', function()
     imgui.SetNextWindowBgAlpha(s.opacity[1]);
     imgui.SetNextWindowSize({-1, -1}, ImGuiCond_Always);
     if (imgui.Begin('HXIClam##Display', s.visible[1], flags)) then
-        local timer_display;
-
-        if (s.dig_timer_countdown) then
-            local dig_diff = (math.floor(s.last_dig / 1000.0) + 10) -
-                                 ashita.time.clock()['s'];
-            if (dig_diff < s.dig_timer) then s.dig_timer = dig_diff; end
-
-            timer_display = s.dig_timer;
-            if (timer_display <= 0) then timer_display = "Dig Ready" end
-        else
-            local dig_diff = ashita.time.clock()['s'] -
-                                 math.floor(s.last_dig / 1000.0);
-            if (dig_diff > s.dig_timer) then s.dig_timer = dig_diff end
-
-            timer_display = s.dig_timer;
-            if (timer_display >= 10) then timer_display = "Dig Ready" end
+        local timer_display = dig_elapsed();
+        if (timer_display >= DIG_SECONDS) then
+            timer_display = 'Dig Ready';
+        elseif (s.dig_timer_countdown) then
+            timer_display = DIG_SECONDS - timer_display;
         end
-
-        -- the ready sound plays even when the dig timer row is hidden
-        if (timer_display == 'Dig Ready') then play_sound(); end
 
         local bucket_total = 0;
         for k, v in pairs(s.bucket) do
@@ -3522,7 +3544,8 @@ ashita.events.register('d3d_present', 'present_cb', function()
         -- Header + checkmark (green while a bucket is in use from getting the kit until
         -- turn-in / loss, red when not). A saved bucket with items also counts as in use.
         if (s.show_header[1]) then
-            local header_font_pushed = push_scaled_font(s.font_scale[1] + 0.1)
+            -- relative to the font scale pushed above
+            local header_font_pushed = push_scaled_font(1.1);
             imgui.Text('Bucket Stats:');
             if (header_font_pushed) then imgui.PopFont(); end
         end
@@ -3679,6 +3702,7 @@ ashita.events.register('d3d_present', 'present_cb', function()
                 imgui.SameLine();
             end
             if (imgui.Button('Share##share_open')) then
+                hxiclam.share_popup_tell[1] = s.share_tell_target[1] or '';
                 imgui.OpenPopup('##hxiclam_share');
             end
             if (imgui.BeginPopup('##hxiclam_share')) then
@@ -3691,9 +3715,6 @@ ashita.events.register('d3d_present', 'present_cb', function()
                     end
                 end
                 imgui.Separator();
-                if (hxiclam.share_popup_tell[1] == '') then
-                    hxiclam.share_popup_tell[1] = s.share_tell_target[1] or '';
-                end
                 imgui.PushItemWidth(110);
                 imgui.InputText('##share_popup_tell', hxiclam.share_popup_tell, 32);
                 imgui.PopItemWidth();
